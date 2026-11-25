@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Firebase 연결값 (google-services.json과 같은 내용). 비밀 값이 아니며, 데이터 보호는 firestore.rules가 맡습니다. -->
+<resources>
+    <string name="google_app_id" translatable="false">1:621066407121:android:5e9b8e7bd3c5f990cec9f0</string>
+    <string name="google_api_key" translatable="false">AIzaSyBGhSqym-t6c397eBnBza1i2xd1ebNIfac</string>
+    <string name="project_id" translatable="false">changui-lostfound</string>
+    <string name="gcm_defaultSenderId" translatable="false">621066407121</string>
+</resources>

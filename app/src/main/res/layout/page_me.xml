@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingBottom="28dp">
+
+        <LinearLayout
+            android:id="@+id/guide_container"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+
+        <TextView
+            style="@style/Text.SectionHeader"
+            android:text="내 정보" />
+
+        <LinearLayout
+            style="@style/Section"
+            android:paddingTop="1px"
+            android:paddingBottom="1px">
+
+            <LinearLayout
+                android:id="@+id/row_nickname"
+                style="@style/Row"
+                android:clickable="true"
+                android:focusable="true">
+
+                <TextView
+                    style="@style/Text.Row"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="닉네임" />
+
+                <TextView
+                    android:id="@+id/nickname_value"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="4dp"
+                    android:textColor="@color/text2"
+                    android:textSize="15sp" />
+
+                <ImageView style="@style/Chevron" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/account_note"
+                style="@style/Text.Guide"
+                android:paddingTop="2dp"
+                android:text="@string/account_note"
+                android:textColor="@color/text3"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/my_items_header"
+            style="@style/Text.SectionHeader"
+            android:text="내가 올린 물건" />
+
+        <LinearLayout
+            android:id="@+id/my_items"
+            style="@style/Section"
+            android:paddingTop="1px"
+            android:paddingBottom="1px" />
+
+        <TextView
+            style="@style/Text.SectionHeader"
+            android:text="@string/storage_title" />
+
+        <LinearLayout style="@style/Section">
+
+            <TextView
+                style="@style/Text.Guide"
+                android:text="@string/storage_body" />
+        </LinearLayout>
+
+        <TextView
+            style="@style/Text.SectionHeader"
+            android:text="@string/info" />
+
+        <LinearLayout
+            style="@style/Section"
+            android:paddingTop="1px"
+            android:paddingBottom="1px">
+
+            <LinearLayout
+                android:id="@+id/row_homepage"
+                style="@style/Row"
+                android:clickable="true"
+                android:focusable="true">
+
+                <TextView
+                    style="@style/Text.Row"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/homepage" />
+
+                <ImageView style="@style/Chevron" />
+            </LinearLayout>
+
+            <View style="@style/Divider.Inset" />
+
+            <LinearLayout
+                style="@style/Row"
+                android:background="@null"
+                android:paddingEnd="16dp">
+
+                <TextView
+                    style="@style/Text.Row"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/version" />
+
+                <TextView
+                    android:id="@+id/version_value"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/text3"
+                    android:textSize="15sp" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

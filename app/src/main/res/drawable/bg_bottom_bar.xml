@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 화면 아래 고정 버튼 영역: 위쪽 선만 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <color android:color="@color/line" />
+    </item>
+    <item android:top="1px">
+        <color android:color="@color/surface" />
+    </item>
+</layer-list>

@@ -1,0 +1,275 @@
+rules_version = '2';
+
+// ===============================================================
+// 창의경영고 분실물 센터 — Firestore 보안 규칙
+// ===============================================================
+//
+// 앱은 처음 열 때 익명 계정으로 자동 로그인합니다(Firebase Anonymous Auth).
+// 로그인하지 않은 요청은 어떤 데이터도 읽거나 쓸 수 없습니다.
+//
+// Collection: items/{itemId}                 분실물/습득물 글
+//   - ownerUid: string (필수, 올린 사람 uid, 바꿀 수 없음)
+//   - ownerName: string (필수, 1~12자 닉네임)
+//   - kind: 'lost' | 'found' (필수, 바꿀 수 없음)
+//   - name: string (1~40) / category: string (1~20)
+//   - place: string (0~40) / date: string (0~10, yyyy-MM-dd)
+//   - storage: string (0~30) / detail: string (0~300)
+//   - status: 'open' | 'resolved'
+//   - thumb: string (0~30000, 목록용 JPEG base64)
+//   - hasPhoto: bool / resolvedAt: int (ms, 0 이상)
+//   - createdAt: timestamp (만들 때 서버 시각, 바꿀 수 없음)
+//   - updatedAt: timestamp (쓸 때마다 서버 시각)
+//
+// Collection: items/{itemId}/photo/main       원본 사진
+//   - data: string (1~700000, JPEG base64)
+//
+// Collection: chats/{itemId_guestUid}         물건 하나를 두고 두 사람이 나누는 대화
+//   - itemId, itemName, itemKind, itemThumb: 물건 글과 같아야 함 (바꿀 수 없음)
+//   - ownerUid/ownerName: 글쓴이, guestUid/guestName: 대화를 건 사람 (바꿀 수 없음)
+//   - members: [ownerUid, guestUid] (바꿀 수 없음)
+//   - createdAt: timestamp (바꿀 수 없음)
+//   - lastText (0~100), lastSender, lastAt: 마지막 메시지 미리보기 (보낸 사람만, 서버 시각)
+//   - ownerReadAt / guestReadAt: 각자 자기 것만 서버 시각으로
+//   - blockedBy: '' 또는 차단한 사람 uid (차단한 사람만 풀 수 있음)
+//   - leftBy: 나간 사람 uid 목록 (자기 자신만 넣고 뺄 수 있음)
+//
+// Collection: chats/{chatId}/messages/{msgId}
+//   - sender: 보낸 사람 uid / type: 'text' | 'image' | 'meet' | 'notice'
+//   - text: string (0~1000) / image: string (0~600000, JPEG base64)
+//   - at: timestamp (서버 시각)
+//   만들기만 가능, 고치거나 지울 수 없음
+//
+// Collection: abuseReports/{id}               신고 (쓰기만, 운영자는 콘솔에서 봄)
+//   - reporterUid, targetUid, itemId, chatId, reason, detail, at
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- 공통 ----------
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    function str(v, minLen, maxLen) {
+      return v is string && v.size() >= minLen && v.size() <= maxLen;
+    }
+
+    function uidString(v) {
+      return str(v, 1, 128);
+    }
+
+    function changedKeys() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !changedKeys().hasAny(fields);
+    }
+
+    function itemPath(itemId) {
+      return /databases/$(database)/documents/items/$(itemId);
+    }
+
+    function chatPath(chatId) {
+      return /databases/$(database)/documents/chats/$(chatId);
+    }
+
+    // ---------- 물건 ----------
+
+    function isValidItem(d) {
+      let fields = ['ownerUid', 'ownerName', 'kind', 'name', 'category', 'place', 'date',
+                    'storage', 'detail', 'status', 'thumb', 'hasPhoto', 'resolvedAt',
+                    'createdAt', 'updatedAt'];
+      return d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+        && uidString(d.ownerUid)
+        && str(d.ownerName, 1, 12)
+        && d.kind in ['lost', 'found']
+        && str(d.name, 1, 40)
+        && str(d.category, 1, 20)
+        && str(d.place, 0, 40)
+        && str(d.date, 0, 10)
+        && str(d.storage, 0, 30)
+        && str(d.detail, 0, 300)
+        && d.status in ['open', 'resolved']
+        && str(d.thumb, 0, 30000)
+        && d.hasPhoto is bool
+        && d.resolvedAt is int && d.resolvedAt >= 0
+        && d.createdAt is timestamp
+        && d.updatedAt == request.time;
+    }
+
+    match /items/{itemId} {
+      allow read: if isAuthenticated();
+
+      allow create: if isOwner(request.resource.data.ownerUid)
+        && isValidItem(request.resource.data)
+        && request.resource.data.createdAt == request.time;
+
+      allow update: if isOwner(resource.data.ownerUid)
+        && isValidItem(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerUid', 'kind', 'createdAt']);
+
+      allow delete: if isOwner(resource.data.ownerUid);
+
+      match /photo/{photoId} {
+        allow read: if isAuthenticated();
+
+        // 물건 글과 같은 배치로 쓰므로, 쓰기가 끝난 뒤의 글 주인을 봅니다.
+        allow create, update: if isAuthenticated()
+          && photoId == 'main'
+          && request.resource.data.keys().hasOnly(['data'])
+          && str(request.resource.data.data, 1, 700000)
+          && existsAfter(itemPath(itemId))
+          && getAfter(itemPath(itemId)).data.ownerUid == request.auth.uid;
+
+        allow delete: if isAuthenticated()
+          && exists(itemPath(itemId))
+          && get(itemPath(itemId)).data.ownerUid == request.auth.uid;
+      }
+    }
+
+    // ---------- 채팅 ----------
+
+    function isValidChat(d) {
+      let fields = ['itemId', 'itemName', 'itemKind', 'itemThumb', 'ownerUid', 'ownerName',
+                    'guestUid', 'guestName', 'members', 'createdAt', 'lastText', 'lastSender',
+                    'lastAt', 'ownerReadAt', 'guestReadAt', 'blockedBy', 'leftBy'];
+      return d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+        && str(d.itemId, 1, 128)
+        && str(d.itemName, 1, 40)
+        && d.itemKind in ['lost', 'found']
+        && str(d.itemThumb, 0, 30000)
+        && uidString(d.ownerUid)
+        && str(d.ownerName, 1, 12)
+        && uidString(d.guestUid)
+        && str(d.guestName, 1, 12)
+        && d.members == [d.ownerUid, d.guestUid]
+        && d.createdAt is timestamp
+        && str(d.lastText, 0, 100)
+        && str(d.lastSender, 0, 128)
+        && d.lastAt is timestamp
+        && d.ownerReadAt is timestamp
+        && d.guestReadAt is timestamp
+        && str(d.blockedBy, 0, 128)
+        && d.leftBy is list && d.leftBy.size() <= 2;
+    }
+
+    function isValidChatChange() {
+      let uid = request.auth.uid;
+      let d = request.resource.data;
+      let o = resource.data;
+      let changed = changedKeys();
+      return changed.hasOnly(['lastText', 'lastSender', 'lastAt', 'ownerReadAt', 'guestReadAt',
+                              'blockedBy', 'leftBy'])
+        // 미리보기는 메시지를 보낸 본인이, 차단·나가기가 없는 대화에서만
+        && (!changed.hasAny(['lastText', 'lastSender', 'lastAt'])
+            || (d.lastSender == uid && d.lastAt == request.time
+                && o.blockedBy == '' && o.leftBy.size() == 0))
+        // 읽음 표시는 자기 것만
+        && (!changed.hasAny(['ownerReadAt']) || (uid == o.ownerUid && d.ownerReadAt == request.time))
+        && (!changed.hasAny(['guestReadAt']) || (uid == o.guestUid && d.guestReadAt == request.time))
+        // 차단은 비어 있을 때 본인으로 걸고, 건 사람만 풀 수 있음
+        && (!changed.hasAny(['blockedBy'])
+            || (o.blockedBy == '' && d.blockedBy == uid)
+            || (o.blockedBy == uid && d.blockedBy == ''))
+        // 나가기/다시 들어오기는 자기 uid만
+        && (!changed.hasAny(['leftBy'])
+            || d.leftBy.toSet() == o.leftBy.toSet().union([uid].toSet())
+            || d.leftBy.toSet() == o.leftBy.toSet().difference([uid].toSet()));
+    }
+
+    match /chats/{chatId} {
+      // 없는 대화방인지 확인할 수 있게, 없는 문서 읽기는 허용합니다.
+      allow get: if isAuthenticated()
+        && (resource == null || request.auth.uid in resource.data.members);
+
+      // 앱은 members array-contains 내 uid 로만 목록을 조회합니다.
+      allow list: if isAuthenticated() && request.auth.uid in resource.data.members;
+
+      allow create: if isAuthenticated()
+        && isValidChat(request.resource.data)
+        && chatId == request.resource.data.itemId + '_' + request.auth.uid
+        && request.resource.data.guestUid == request.auth.uid
+        && request.resource.data.ownerUid != request.auth.uid
+        && exists(itemPath(request.resource.data.itemId))
+        && get(itemPath(request.resource.data.itemId)).data.ownerUid == request.resource.data.ownerUid
+        && get(itemPath(request.resource.data.itemId)).data.ownerName == request.resource.data.ownerName
+        && get(itemPath(request.resource.data.itemId)).data.kind == request.resource.data.itemKind
+        && get(itemPath(request.resource.data.itemId)).data.name == request.resource.data.itemName
+        && get(itemPath(request.resource.data.itemId)).data.thumb == request.resource.data.itemThumb
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.lastAt == request.time
+        && request.resource.data.ownerReadAt == request.time
+        && request.resource.data.guestReadAt == request.time
+        && request.resource.data.lastText == ''
+        && request.resource.data.lastSender == ''
+        && request.resource.data.blockedBy == ''
+        && request.resource.data.leftBy.size() == 0;
+
+      allow update: if isAuthenticated()
+        && request.auth.uid in resource.data.members
+        && isValidChat(request.resource.data)
+        && areImmutableFieldsUnchanged(['itemId', 'itemName', 'itemKind', 'itemThumb', 'ownerUid',
+                                        'ownerName', 'guestUid', 'guestName', 'members', 'createdAt'])
+        && isValidChatChange();
+
+      allow delete: if false;
+
+      match /messages/{msgId} {
+        function chat() {
+          return get(chatPath(chatId)).data;
+        }
+
+        function isValidMessage(d) {
+          let fields = ['sender', 'type', 'text', 'image', 'at'];
+          return d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+            && d.type in ['text', 'image', 'meet', 'notice']
+            && str(d.text, 0, 1000)
+            && str(d.image, 0, 600000)
+            && (d.type == 'image'
+                ? (d.image.size() > 0 && d.text == '')
+                : (d.image == '' && d.text.size() > 0))
+            && (d.type != 'notice' || d.text.size() <= 100)
+            && d.at == request.time;
+        }
+
+        allow read: if isAuthenticated() && request.auth.uid in chat().members;
+
+        allow create: if isAuthenticated()
+          && request.auth.uid in chat().members
+          && chat().blockedBy == ''
+          && chat().leftBy.size() == 0
+          && isValidMessage(request.resource.data)
+          && request.resource.data.sender == request.auth.uid;
+
+        allow update, delete: if false;
+      }
+    }
+
+    // ---------- 신고 ----------
+
+    match /abuseReports/{reportId} {
+      allow create: if isAuthenticated()
+        && request.resource.data.keys().hasAll(['reporterUid', 'targetUid', 'itemId', 'chatId',
+                                                'reason', 'detail', 'at'])
+        && request.resource.data.keys().hasOnly(['reporterUid', 'targetUid', 'itemId', 'chatId',
+                                                 'reason', 'detail', 'at'])
+        && request.resource.data.reporterUid == request.auth.uid
+        && uidString(request.resource.data.targetUid)
+        && str(request.resource.data.itemId, 0, 128)
+        && str(request.resource.data.chatId, 0, 300)
+        && request.resource.data.reason in ['욕설·비하', '거짓 정보·사기', '개인정보를 물어봄', '광고·도배', '기타']
+        && str(request.resource.data.detail, 0, 500)
+        && request.resource.data.at == request.time;
+
+      allow read, update, delete: if false;
+    }
+  }
+}

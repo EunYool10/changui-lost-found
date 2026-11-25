@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:minHeight="48dp"
+    android:orientation="horizontal"
+    android:paddingStart="16dp"
+    android:paddingTop="13dp"
+    android:paddingEnd="16dp"
+    android:paddingBottom="13dp">
+
+    <TextView
+        android:id="@+id/field_label"
+        android:layout_width="108dp"
+        android:layout_height="wrap_content"
+        android:textColor="@color/text3"
+        android:textSize="14sp" />
+
+    <TextView
+        android:id="@+id/field_value"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:lineSpacingExtra="3dp"
+        android:textColor="@color/text"
+        android:textIsSelectable="true"
+        android:textSize="15sp" />
+</LinearLayout>

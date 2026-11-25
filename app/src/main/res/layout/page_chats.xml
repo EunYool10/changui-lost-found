@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg">
+
+    <ListView
+        android:id="@+id/chat_list"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/surface"
+        android:divider="@drawable/divider_list"
+        android:dividerHeight="1px"
+        android:footerDividersEnabled="false"
+        android:listSelector="@android:color/transparent" />
+
+    <TextView
+        android:id="@+id/chat_empty"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:lineSpacingExtra="3dp"
+        android:paddingStart="28dp"
+        android:paddingTop="64dp"
+        android:paddingEnd="28dp"
+        android:text="아직 대화가 없어요.\n습득물이나 분실물 상세 화면에서\n채팅하기를 눌러 대화를 시작해 보세요."
+        android:textColor="@color/text3"
+        android:textSize="15sp" />
+</FrameLayout>
