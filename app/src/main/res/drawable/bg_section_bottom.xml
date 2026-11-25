@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 앱 바 바로 아래에 붙는 흰 영역: 아래쪽 선만 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <color android:color="@color/line" />
+    </item>
+    <item android:bottom="1px">
+        <color android:color="@color/surface" />
+    </item>
+</layer-list>

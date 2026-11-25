@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 목록 구분선: 왼쪽 16dp는 흰색으로 비워 둡니다. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <color android:color="@color/surface" />
+    </item>
+    <item android:left="16dp">
+        <color android:color="@color/line" />
+    </item>
+</layer-list>

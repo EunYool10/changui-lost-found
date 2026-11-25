@@ -1,28 +1,448 @@
 package kr.hs.changui.lostfound;
 
-import android.app.*;
-import android.os.*;
-import android.graphics.Color;
-import android.graphics.Typeface;
-import android.view.*;
-import android.widget.*;
-import org.json.*;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.os.Build;
+import android.os.Bundle;
+import android.text.InputFilter;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.BaseAdapter;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.TextView;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 
-public class MainActivity extends Activity {
-  int navy=Color.rgb(23,52,84), teal=Color.rgb(29,140,127), ink=Color.rgb(36,48,62), muted=Color.rgb(111,125,141), bg=Color.rgb(246,248,251);
-  LinearLayout root, content; String mode="분실물"; JSONArray reports;
-  public void onCreate(Bundle b){super.onCreate(b); getWindow().setStatusBarColor(navy); getWindow().setNavigationBarColor(Color.WHITE);getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR); reports=load(); showHome();}
-  int dp(float n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
-  TextView text(String s,int size,int color){TextView v=new TextView(this);v.setText(s);v.setTextSize(size);v.setTextColor(color);return v;}
-  LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
-  void base(){root=column();root.setBackgroundColor(bg); ScrollView sc=new ScrollView(this);content=column();content.setPadding(dp(20),dp(20),dp(20),dp(28));sc.addView(content);root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));setContentView(root);}
-  void heading(String title,String sub){TextView h=text(title,25,navy);h.setTypeface(null,Typeface.BOLD);content.addView(h);TextView s=text(sub,14,muted);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(7);p.bottomMargin=dp(18);content.addView(s,p);}
-  TextView button(String label,int color,Runnable act){TextView v=text(label,15,Color.WHITE);v.setGravity(17);v.setTypeface(null,Typeface.BOLD);v.setPadding(dp(16),dp(14),dp(16),dp(14));v.setBackgroundColor(color);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(10);content.addView(v,p);v.setOnClickListener(x->act.run());return v;}
-  void card(String title,String detail){LinearLayout c=column();c.setPadding(dp(16),dp(14),dp(16),dp(14));c.setBackgroundColor(Color.WHITE);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(10);content.addView(c,p);TextView t=text(title,16,ink);t.setTypeface(null,Typeface.BOLD);c.addView(t);TextView d=text(detail,14,muted);LinearLayout.LayoutParams q=new LinearLayout.LayoutParams(-1,-2);q.topMargin=dp(7);c.addView(d,q);}
-  void showHome(){base();heading("창의경영고 분실물 센터","학교 안에서 잃어버린 물건을 함께 찾아요");card("분실물 신고","잃어버린 장소와 특징을 등록해 주세요.");button("분실물 신고하기",navy,()->showForm("분실물"));card("습득물 등록","주운 물건은 안전하게 보관하고 등록해 주세요.");button("습득물 등록하기",teal,()->showForm("습득물"));button("등록된 물건 보기  ·  "+reports.length(),Color.rgb(75,94,115),()->showList());card("안내","귀중품·전자기기는 담임 선생님 또는 교무실에 맡겨 주세요. 연락처 등 민감한 정보는 등록하지 마세요.");TextView link=text("학교 공식 홈페이지 열기  ↗",14,navy);content.addView(link);link.setOnClickListener(v->{try{startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,android.net.Uri.parse("https://cem-h.goegm.kr/cem-h/main.do")));}catch(Exception e){}});}
-  EditText field(String hint){EditText e=new EditText(this);e.setSingleLine(true);e.setHint(hint);e.setTextSize(15);e.setPadding(dp(12),dp(10),dp(12),dp(10));e.setBackgroundColor(Color.WHITE);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(12);content.addView(e,p);return e;}
-  void showForm(String kind){mode=kind;base();heading(kind+" 등록", "창의경영고 구성원이 확인할 수 있도록 내용을 적어 주세요.");TextView tip=text("물건명",14,ink);content.addView(tip);EditText name=field("예: 검은색 필통");content.addView(text("종류",14,ink));Spinner category=new Spinner(this);String[] cats={"학용품","전자기기","의류·가방","액세서리","도서","기타"};category.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,cats));content.addView(category);content.addView(text("장소",14,ink));EditText place=field("예: 2층 도서실");content.addView(text("날짜",14,ink));EditText date=field("예: 11월 25일");content.addView(text("특징",14,ink));EditText detail=field("색상, 모양 등 공개해도 되는 정보");button("등록하기",teal,()->{if(name.getText().toString().trim().isEmpty()){name.setError("물건명을 입력해 주세요");return;}JSONObject o=new JSONObject();try{o.put("kind",kind);o.put("name",name.getText().toString().trim());o.put("category",category.getSelectedItem().toString());o.put("place",place.getText().toString().trim());o.put("date",date.getText().toString().trim());o.put("detail",detail.getText().toString().trim());o.put("status","확인 중");reports.put(o);save();new AlertDialog.Builder(this).setMessage("이 기기에 신고 내용을 저장했어요. 실제 학교 담당자에게 자동 전송되지는 않습니다.").setPositiveButton("확인",(d,w)->showHome()).show();}catch(Exception e){}});button("취소",muted,()->showHome());}
-  void showList(){base();heading("등록된 물건","이 기기에 저장된 신고 목록입니다.");if(reports.length()==0)card("아직 등록된 물건이 없어요","분실물 또는 습득물을 먼저 등록해 주세요.");for(int i=reports.length()-1;i>=0;i--){JSONObject o=reports.optJSONObject(i);if(o!=null)card(o.optString("kind")+" · "+o.optString("name"),o.optString("category")+"  |  "+o.optString("place")+"  |  "+o.optString("date")+"\n"+o.optString("detail")+"\n상태: "+o.optString("status"));}button("처음으로",navy,()->showHome());}
-  JSONArray load(){try{return new JSONArray(getPreferences(0).getString("reports","[]"));}catch(Exception e){return new JSONArray();}}
-  void save(){getPreferences(0).edit().putString("reports",reports.toString()).apply();}
+import java.util.ArrayList;
+import java.util.List;
+
+/** 처음 화면. 아래 탭으로 홈 / 습득물 / 분실물 / 채팅 / 내 정보를 오갑니다. */
+public class MainActivity extends Activity implements Repo.Listener {
+    static final String EXTRA_TAB = "tab";
+    static final int TAB_HOME = 0;
+    static final int TAB_FOUND = 1;
+    static final int TAB_LOST = 2;
+    static final int TAB_CHATS = 3;
+    static final int TAB_ME = 4;
+
+    private static final int[] NAV_ICONS = {
+            R.drawable.ic_home, R.drawable.ic_box, R.drawable.ic_search, R.drawable.ic_chat, R.drawable.ic_info};
+
+    /** 이용 방법 탭: 학생이 상황별로 따라 하는 순서. 첫 칸이 제목, 나머지가 항목입니다. */
+    static final String[][] GUIDE = {
+            {"물건을 잃어버렸다면",
+                    "'습득물' 탭에서 누가 이미 주워서 올려 두었는지 먼저 찾아보세요. 위쪽 종류 버튼이나 검색으로 좁힐 수 있어요.",
+                    "없으면 홈의 '분실물 신고'를 눌러 물건 이름, 종류, 잃어버린 장소와 날짜를 적어 올려요. 비슷한 사진이 있으면 같이 올리면 좋아요.",
+                    "내가 올린 글 아래 '비슷한 습득물'을 가끔 확인해 보세요. 비슷한 물건이 올라오면 거기에 보여요.",
+                    "내 물건 같으면 '제 물건이에요 · 채팅'을 눌러 주운 사람과 이야기하고, 채팅방 메뉴의 '약속 잡기'로 만날 장소와 시간을 정해요.",
+                    "돌려받았으면 내 글에서 '찾았어요'를 눌러 주세요. 다른 친구들이 헷갈리지 않아요."},
+            {"물건을 주웠다면",
+                    "지갑, 휴대폰 같은 귀중품은 먼저 담임 선생님이나 교무실에 맡겨요.",
+                    "홈의 '습득물 등록'에서 물건 사진을 찍고, 주운 장소와 맡겨 둔 곳을 적어 올려요.",
+                    "주인이 채팅을 보내면 아래 '채팅' 탭에 빨간 점이 생겨요. 돌려줄 장소와 시간을 정해요.",
+                    "돌려줬으면 글이나 채팅방 메뉴에서 '주인에게 돌려줬어요'를 눌러 주세요."},
+            {"채팅할 때 지켜 주세요",
+                    "전화번호, 주소, 학번 같은 개인정보는 보내지 마세요.",
+                    "만날 때는 교무실 앞처럼 사람이 많은 학교 안 장소에서 만나요.",
+                    "불쾌한 말을 들었다면 채팅방 오른쪽 위 메뉴에서 신고하거나 차단할 수 있어요."},
+            {"자주 묻는 질문",
+                    "로그인해야 하나요? 아니요. 앱을 열면 익명 계정이 자동으로 만들어져서 바로 쓸 수 있어요. 이름 대신 닉네임이 보여요.",
+                    "닉네임은 어떻게 바꾸나요? 아래 '내 정보'에서 바꿀 수 있어요. 실명이나 학번은 쓰지 마세요.",
+                    "앱을 지우면 어떻게 되나요? 익명 계정과 대화 목록이 사라져요. 올린 글은 남지만 다시 고칠 수는 없어요."},
+    };
+    private static final int[] NAV_LABELS = {
+            R.string.nav_home, R.string.nav_found, R.string.nav_lost, R.string.nav_chat, R.string.nav_me};
+
+    private Repo repo;
+    private View[] pages;
+    private final View[] navItems = new View[5];
+    private ListPage foundPage;
+    private ListPage lostPage;
+    private View homePage;
+    private View chatsPage;
+    private View mePage;
+    private final ChatAdapter chatAdapter = new ChatAdapter();
+    private int tab = TAB_HOME;
+    private Object backCallback;
+    private boolean legacyAsked;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_main);
+        repo = Repo.get(this);
+        Ui.fitSystemBars(findViewById(R.id.root), findViewById(R.id.bottom_nav));
+
+        FrameLayout container = findViewById(R.id.pages);
+        LayoutInflater inflater = getLayoutInflater();
+        homePage = inflater.inflate(R.layout.page_home, container, false);
+        foundPage = new ListPage(this, container, Report.FOUND);
+        lostPage = new ListPage(this, container, Report.LOST);
+        chatsPage = inflater.inflate(R.layout.page_chats, container, false);
+        mePage = inflater.inflate(R.layout.page_me, container, false);
+        pages = new View[] {homePage, foundPage.view, lostPage.view, chatsPage, mePage};
+        for (View p : pages) container.addView(p);
+
+        setupNav();
+        setupHome();
+        setupChats();
+        setupMe();
+
+        if (savedInstanceState != null) {
+            tab = savedInstanceState.getInt(EXTRA_TAB, TAB_HOME);
+            foundPage.restore(savedInstanceState, "found");
+            lostPage.restore(savedInstanceState, "lost");
+            legacyAsked = savedInstanceState.getBoolean("legacyAsked");
+        } else {
+            tab = getIntent().getIntExtra(EXTRA_TAB, TAB_HOME);
+        }
+        selectTab(tab);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (intent.hasExtra(EXTRA_TAB)) selectTab(intent.getIntExtra(EXTRA_TAB, TAB_HOME));
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        repo.addListener(this);
+        repo.start();
+        render();
+    }
+
+    @Override
+    protected void onStop() {
+        repo.removeListener(this);
+        super.onStop();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putInt(EXTRA_TAB, tab);
+        outState.putBoolean("legacyAsked", legacyAsked);
+        foundPage.save(outState, "found");
+        lostPage.save(outState, "lost");
+    }
+
+    @Override
+    public void onRepoChanged() {
+        render();
+    }
+
+    private void render() {
+        renderHome();
+        foundPage.refresh();
+        lostPage.refresh();
+        renderChats();
+        renderMe();
+        navItems[TAB_CHATS].findViewById(R.id.nav_dot)
+                .setVisibility(repo.unreadChats() > 0 ? View.VISIBLE : View.GONE);
+        askLegacy();
+    }
+
+    // ---- 탭 ----
+
+    private void setupNav() {
+        LinearLayout nav = findViewById(R.id.bottom_nav);
+        for (int i = 0; i < 5; i++) {
+            View item = getLayoutInflater().inflate(R.layout.item_nav, nav, false);
+            ((ImageView) item.findViewById(R.id.nav_icon)).setImageResource(NAV_ICONS[i]);
+            ((TextView) item.findViewById(R.id.nav_label)).setText(NAV_LABELS[i]);
+            final int index = i;
+            item.setOnClickListener(v -> selectTab(index));
+            nav.addView(item);
+            navItems[i] = item;
+        }
+    }
+
+    void selectTab(int index) {
+        tab = index;
+        for (int i = 0; i < pages.length; i++) {
+            pages[i].setVisibility(i == index ? View.VISIBLE : View.GONE);
+            boolean on = i == index;
+            int color = getColor(on ? R.color.accent : R.color.text3);
+            ((ImageView) navItems[i].findViewById(R.id.nav_icon)).setImageTintList(ColorStateList.valueOf(color));
+            TextView label = navItems[i].findViewById(R.id.nav_label);
+            label.setTextColor(color);
+            navItems[i].setSelected(on);
+            navItems[i].setContentDescription(getString(NAV_LABELS[i]) + (on ? ", 선택됨" : ""));
+        }
+        switch (index) {
+            case TAB_FOUND:
+                Ui.appBar(this, getString(R.string.title_found), null);
+                Ui.appBarIcon(this, R.drawable.ic_search, getString(R.string.search), foundPage::toggleSearch);
+                Ui.appBarAction(this, "등록", () -> openForm(Report.FOUND));
+                break;
+            case TAB_LOST:
+                Ui.appBar(this, getString(R.string.title_lost), null);
+                Ui.appBarIcon(this, R.drawable.ic_search, getString(R.string.search), lostPage::toggleSearch);
+                Ui.appBarAction(this, "신고", () -> openForm(Report.LOST));
+                break;
+            case TAB_CHATS:
+                Ui.appBar(this, "채팅", null);
+                Ui.appBarIcon(this, 0, null, null);
+                Ui.appBarAction(this, null, null);
+                break;
+            case TAB_ME:
+                Ui.appBar(this, getString(R.string.nav_me), null);
+                Ui.appBarIcon(this, 0, null, null);
+                Ui.appBarAction(this, null, null);
+                break;
+            default:
+                Ui.appBar(this, getString(R.string.app_title), null);
+                Ui.appBarIcon(this, 0, null, null);
+                Ui.appBarAction(this, null, null);
+        }
+        updateBackHandling();
+    }
+
+    /** 홈이 아닌 탭에서 뒤로 가기를 누르면 홈으로 돌아갑니다. */
+    private void updateBackHandling() {
+        if (Build.VERSION.SDK_INT < 33) return;
+        if (tab != TAB_HOME && backCallback == null) {
+            OnBackInvokedCallback cb = () -> selectTab(TAB_HOME);
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb);
+            backCallback = cb;
+        } else if (tab == TAB_HOME && backCallback != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback((OnBackInvokedCallback) backCallback);
+            backCallback = null;
+        }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (tab != TAB_HOME) selectTab(TAB_HOME);
+        else super.onBackPressed();
+    }
+
+    // ---- 홈 ----
+
+    private void setupHome() {
+        menu(R.id.menu_found, R.drawable.ic_box, R.color.menu_amber, R.string.menu_found, v -> selectTab(TAB_FOUND));
+        menu(R.id.menu_lost, R.drawable.ic_search, R.color.menu_green, R.string.menu_lost, v -> selectTab(TAB_LOST));
+        menu(R.id.menu_report, R.drawable.ic_megaphone, R.color.menu_red, R.string.menu_report, v -> openForm(Report.LOST));
+        menu(R.id.menu_register, R.drawable.ic_add_box, R.color.menu_blue, R.string.menu_register, v -> openForm(Report.FOUND));
+        setMenuSub(R.id.menu_report, getString(R.string.menu_report_sub));
+        setMenuSub(R.id.menu_register, getString(R.string.menu_register_sub));
+    }
+
+    private void menu(int id, int icon, int color, int title, View.OnClickListener click) {
+        View m = homePage.findViewById(id);
+        ImageView iv = m.findViewById(R.id.menu_icon);
+        iv.setImageResource(icon);
+        iv.setImageTintList(ColorStateList.valueOf(getColor(color)));
+        ((TextView) m.findViewById(R.id.menu_title)).setText(title);
+        m.setOnClickListener(click);
+    }
+
+    private void setMenuSub(int id, String text) {
+        ((TextView) homePage.findViewById(id).findViewById(R.id.menu_sub)).setText(text);
+    }
+
+    private void renderHome() {
+        boolean loaded = repo.itemsLoaded();
+        setMenuSub(R.id.menu_found, loaded
+                ? "주인을 기다리는 습득물 " + repo.count(Report.FOUND, false) + "건" : "주인을 기다리는 습득물");
+        setMenuSub(R.id.menu_lost, loaded
+                ? "친구가 찾고 있는 분실물 " + repo.count(Report.LOST, false) + "건" : "친구가 찾고 있는 분실물");
+
+        LinearLayout recent = homePage.findViewById(R.id.recent_list);
+        recent.removeAllViews();
+        if (repo.problem() != null) {
+            Ui.addEmptyRow(recent, repo.problem());
+            return;
+        }
+        if (!loaded) {
+            Ui.addEmptyRow(recent, "불러오는 중…");
+            return;
+        }
+        List<Report> items = repo.items();
+        if (items.isEmpty()) {
+            Ui.addEmptyRow(recent, getString(R.string.recent_empty));
+            return;
+        }
+        for (int i = 0; i < Math.min(3, items.size()); i++) {
+            if (i > 0) Ui.addDivider(recent);
+            Report r = items.get(i);
+            View row = Ui.reportRow(getLayoutInflater(), recent, r);
+            row.setOnClickListener(v -> openDetail(r.id));
+            recent.addView(row);
+        }
+    }
+
+    // ---- 채팅 ----
+
+    private void setupChats() {
+        ListView list = chatsPage.findViewById(R.id.chat_list);
+        list.setAdapter(chatAdapter);
+        list.setEmptyView(chatsPage.findViewById(R.id.chat_empty));
+        list.setOnItemClickListener((p, v, position, id) -> startActivity(
+                new Intent(this, ChatActivity.class).putExtra(ChatActivity.EXTRA_CHAT, chatAdapter.getItem(position).id)));
+    }
+
+    private void renderChats() {
+        chatAdapter.set(repo.chats());
+    }
+
+    private final class ChatAdapter extends BaseAdapter {
+        private List<Chat> items = new ArrayList<>();
+
+        void set(List<Chat> list) {
+            items = list;
+            notifyDataSetChanged();
+        }
+
+        @Override
+        public int getCount() {
+            return items.size();
+        }
+
+        @Override
+        public Chat getItem(int position) {
+            return items.get(position);
+        }
+
+        @Override
+        public long getItemId(int position) {
+            return items.get(position).id.hashCode();
+        }
+
+        @Override
+        public View getView(int position, View convertView, ViewGroup parent) {
+            View row = convertView != null ? convertView
+                    : getLayoutInflater().inflate(R.layout.item_chat, parent, false);
+            Ui.bindChatRow(row, items.get(position), repo.uid());
+            return row;
+        }
+    }
+
+    // ---- 내 정보 ----
+
+    private void setupMe() {
+        LinearLayout guide = mePage.findViewById(R.id.guide_container);
+        for (String[] section : GUIDE) {
+            TextView header = (TextView) getLayoutInflater().inflate(R.layout.item_section_header, guide, false);
+            header.setText(section[0]);
+            guide.addView(header);
+            LinearLayout box = (LinearLayout) getLayoutInflater().inflate(R.layout.item_section, guide, false);
+            boolean numbered = section[0].startsWith("물건을");
+            for (int i = 1; i < section.length; i++) {
+                if (i > 1) Ui.addDivider(box);
+                View row = getLayoutInflater().inflate(R.layout.item_step, box, false);
+                ((TextView) row.findViewById(R.id.step_no)).setText(numbered ? String.valueOf(i) : "·");
+                String text = section[i];
+                int q = text.indexOf("? ");
+                TextView body = row.findViewById(R.id.step_text);
+                if (q > 0) {
+                    // 자주 묻는 질문: 질문은 굵게
+                    android.text.SpannableStringBuilder s = new android.text.SpannableStringBuilder(text.substring(0, q + 1));
+                    s.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, s.length(), 0);
+                    s.setSpan(new android.text.style.ForegroundColorSpan(getColor(R.color.text)), 0, s.length(), 0);
+                    s.append('\n').append(text.substring(q + 2));
+                    body.setText(s);
+                } else {
+                    body.setText(text);
+                }
+                box.addView(row);
+            }
+            guide.addView(box);
+        }
+        mePage.findViewById(R.id.row_nickname).setOnClickListener(v -> editNickname());
+        mePage.findViewById(R.id.row_homepage).setOnClickListener(v -> Ui.openUrl(this, Ui.HOMEPAGE));
+        ((TextView) mePage.findViewById(R.id.version_value)).setText(versionName());
+    }
+
+    private void renderMe() {
+        ((TextView) mePage.findViewById(R.id.nickname_value)).setText(repo.nickname());
+        LinearLayout mine = mePage.findViewById(R.id.my_items);
+        mine.removeAllViews();
+        String me = repo.uid();
+        int n = 0;
+        for (Report r : repo.items()) {
+            if (!r.isMine(me)) continue;
+            if (n > 0) Ui.addDivider(mine);
+            View row = Ui.reportRow(getLayoutInflater(), mine, r);
+            row.setOnClickListener(v -> openDetail(r.id));
+            mine.addView(row);
+            n++;
+        }
+        if (n == 0) Ui.addEmptyRow(mine, repo.itemsLoaded() ? "아직 올린 물건이 없어요." : "불러오는 중…");
+    }
+
+    private void editNickname() {
+        EditText input = new EditText(this);
+        input.setText(repo.nickname());
+        input.setSelectAllOnFocus(true);
+        input.setSingleLine(true);
+        input.setFilters(new InputFilter[] {new InputFilter.LengthFilter(12)});
+        FrameLayout box = new FrameLayout(this);
+        int pad = Ui.dp(this, 20);
+        box.setPadding(pad, Ui.dp(this, 8), pad, 0);
+        box.addView(input);
+        new AlertDialog.Builder(this)
+                .setTitle("닉네임")
+                .setMessage("채팅과 물건 글에 보이는 이름이에요. 실명이나 학번은 쓰지 마세요. (12자까지)")
+                .setView(box)
+                .setPositiveButton("저장", (d, w) -> {
+                    String name = input.getText().toString().trim();
+                    if (name.isEmpty()) Ui.toast(this, "닉네임을 적어 주세요.");
+                    else {
+                        repo.setNickname(name);
+                        Ui.toast(this, "앞으로 올리는 글과 새 대화에 '" + name + "'(으)로 보여요.");
+                    }
+                })
+                .setNegativeButton("취소", null)
+                .show();
+    }
+
+    // ---- 1.0 데이터 ----
+
+    private void askLegacy() {
+        if (legacyAsked || repo.uid() == null) return;
+        List<Report> old = repo.legacyReports();
+        if (old.isEmpty()) return;
+        legacyAsked = true;
+        new AlertDialog.Builder(this)
+                .setTitle("이전 버전의 신고 " + old.size() + "건")
+                .setMessage("1.0에서 이 휴대폰에만 저장해 둔 신고가 있어요. 다른 학생도 볼 수 있게 목록에 올릴까요?")
+                .setPositiveButton("올리기", (d, w) -> {
+                    repo.uploadLegacy(old);
+                    Ui.toast(this, old.size() + "건을 올렸어요.");
+                })
+                .setNegativeButton("지우기", (d, w) -> repo.clearLegacy())
+                .setNeutralButton("나중에", null)
+                .show();
+    }
+
+    // ---- 이동 ----
+
+    private void openForm(String kind) {
+        startActivity(new Intent(this, FormActivity.class).putExtra(FormActivity.EXTRA_KIND, kind));
+    }
+
+    private void openDetail(String id) {
+        startActivity(new Intent(this, DetailActivity.class).putExtra(DetailActivity.EXTRA_ID, id));
+    }
+
+    @SuppressWarnings("deprecation")
+    private String versionName() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (PackageManager.NameNotFoundException e) {
+            return "";
+        }
+    }
 }

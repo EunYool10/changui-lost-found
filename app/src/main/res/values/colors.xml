@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#F2F4F6</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="line">#E5E8EB</color>
+    <color name="input_line">#D1D6DB</color>
+    <color name="text">#191F28</color>
+    <color name="text2">#4E5968</color>
+    <color name="text3">#8B95A1</color>
+    <color name="accent">#1F57B5</color>
+    <color name="accent_fill">#1F57B5</color>
+    <color name="accent_disabled">#A9BEE3</color>
+    <color name="on_accent">#FFFFFF</color>
+    <color name="danger">#D12F2F</color>
+    <color name="ripple">#14000000</color>
+    <color name="ripple_on_accent">#33FFFFFF</color>
+    <color name="icon_bg">#1F57B5</color>
+    <color name="hero_bg">#E5F3FA</color>
+    <color name="thumb_bg">#EEF0F3</color>
+    <color name="menu_amber">#F0A00C</color>
+    <color name="menu_green">#139A74</color>
+    <color name="menu_red">#E5484D</color>
+    <color name="menu_blue">#2F6FDB</color>
+    <color name="bubble_me">#1F2329</color>
+    <color name="bubble_me_text">#FFFFFF</color>
+    <color name="bubble_other">#F1F3F5</color>
+    <color name="scrim">#66000000</color>
+</resources>

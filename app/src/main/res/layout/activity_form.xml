@@ -1,0 +1,228 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/surface"
+    android:orientation="vertical">
+
+    <include layout="@layout/app_bar" />
+
+    <View style="@style/Divider" />
+
+    <ScrollView
+        android:id="@+id/scroll"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:background="@color/bg"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingBottom="24dp">
+
+            <TextView
+                android:id="@+id/form_intro"
+                style="@style/Text.Caption"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingStart="16dp"
+                android:paddingTop="14dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="14dp" />
+
+            <LinearLayout
+                style="@style/Section"
+                android:paddingStart="16dp"
+                android:paddingTop="20dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="20dp">
+
+                <TextView
+                    style="@style/Text.Label"
+                    android:text="@string/label_photo" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <FrameLayout
+                        android:id="@+id/photo_box"
+                        android:layout_width="104dp"
+                        android:layout_height="104dp"
+                        android:background="@drawable/bg_photo_add"
+                        android:clickable="true"
+                        android:focusable="true">
+
+                        <LinearLayout
+                            android:id="@+id/photo_empty"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:gravity="center"
+                            android:orientation="vertical">
+
+                            <ImageView
+                                android:layout_width="28dp"
+                                android:layout_height="28dp"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_camera" />
+
+                            <TextView
+                                android:id="@+id/photo_empty_text"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="4dp"
+                                android:text="@string/photo_add"
+                                android:textColor="@color/text3"
+                                android:textSize="13sp" />
+                        </LinearLayout>
+
+                        <ImageView
+                            android:id="@+id/photo_preview"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:background="@drawable/bg_thumb"
+                            android:importantForAccessibility="no"
+                            android:scaleType="centerCrop"
+                            android:visibility="gone" />
+                    </FrameLayout>
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="14dp"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            style="@style/Text.Caption"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/photo_note" />
+
+                        <TextView
+                            android:id="@+id/photo_remove"
+                            style="@style/TextButton"
+                            android:layout_marginStart="-12dp"
+                            android:layout_marginTop="4dp"
+                            android:text="사진 빼기"
+                            android:textColor="@color/danger"
+                            android:visibility="gone" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <TextView
+                    style="@style/Text.Label"
+                    android:layout_marginTop="20dp"
+                    android:text="@string/label_name" />
+
+                <EditText
+                    android:id="@+id/input_name"
+                    style="@style/Input"
+                    android:hint="@string/hint_name"
+                    android:imeOptions="actionNext"
+                    android:importantForAutofill="no"
+                    android:inputType="text"
+                    android:maxLength="40" />
+
+                <TextView
+                    style="@style/Text.Label"
+                    android:layout_marginTop="18dp"
+                    android:text="@string/label_category" />
+
+                <TextView
+                    android:id="@+id/input_category"
+                    style="@style/Input.Select" />
+
+                <TextView
+                    android:id="@+id/label_place"
+                    style="@style/Text.Label"
+                    android:layout_marginTop="18dp" />
+
+                <EditText
+                    android:id="@+id/input_place"
+                    style="@style/Input"
+                    android:imeOptions="actionNext"
+                    android:importantForAutofill="no"
+                    android:inputType="text"
+                    android:maxLength="40" />
+
+                <TextView
+                    android:id="@+id/label_date"
+                    style="@style/Text.Label"
+                    android:layout_marginTop="18dp" />
+
+                <TextView
+                    android:id="@+id/input_date"
+                    style="@style/Input.Select"
+                    android:drawableEnd="@drawable/ic_event" />
+
+                <LinearLayout
+                    android:id="@+id/group_storage"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/Text.Label"
+                        android:layout_marginTop="18dp"
+                        android:text="@string/label_storage" />
+
+                    <AutoCompleteTextView
+                        android:id="@+id/input_storage"
+                        style="@style/Input"
+                        android:completionThreshold="1"
+                        android:hint="@string/hint_storage"
+                        android:imeOptions="actionNext"
+                        android:importantForAutofill="no"
+                        android:inputType="text"
+                        android:maxLength="30" />
+                </LinearLayout>
+
+                <TextView
+                    style="@style/Text.Label"
+                    android:layout_marginTop="18dp"
+                    android:text="@string/label_detail" />
+
+                <EditText
+                    android:id="@+id/input_detail"
+                    style="@style/Input"
+                    android:gravity="top|start"
+                    android:hint="@string/hint_detail"
+                    android:importantForAutofill="no"
+                    android:inputType="textMultiLine"
+                    android:lineSpacingExtra="3dp"
+                    android:maxLength="300"
+                    android:minLines="4" />
+
+                <TextView
+                    style="@style/Text.Caption"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/privacy_note" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+
+    <FrameLayout
+        android:id="@+id/bottom_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/bg_bottom_bar"
+        android:paddingStart="16dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="10dp">
+
+        <Button
+            android:id="@+id/btn_submit"
+            style="@style/Button.Primary"
+            android:layout_width="match_parent" />
+    </FrameLayout>
+</LinearLayout>

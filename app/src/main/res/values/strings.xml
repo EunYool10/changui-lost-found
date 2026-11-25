@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">창의경영고 분실물</string>
+    <string name="app_title">창의경영고 분실물 센터</string>
+    <string name="back">뒤로</string>
+
+    <!-- 하단 탭 -->
+    <string name="nav_home">홈</string>
+    <string name="nav_found">습득물</string>
+    <string name="nav_lost">분실물</string>
+    <string name="nav_chat">채팅</string>
+    <string name="nav_me">이용 방법</string>
+    <string name="account_note">로그인 없이 익명 계정으로 이용하고 있어요. 앱을 지우면 이 계정과 대화 목록도 함께 사라져요.</string>
+
+    <!-- 홈 -->
+    <string name="hero_title">교실, 복도, 급식실…\n잃어버린 물건이 있나요?</string>
+    <string name="hero_sub">학교에 보관 중인 습득물을 찾아보거나,\n잃어버린 물건을 신고해 보세요.</string>
+    <string name="menu_found">보관 중이에요</string>
+    <string name="menu_lost">찾아 주세요</string>
+    <string name="menu_report">분실물 신고</string>
+    <string name="menu_report_sub">잃어버린 물건을 신고해요.</string>
+    <string name="menu_register">습득물 등록</string>
+    <string name="menu_register_sub">주운 물건을 사진과 함께 등록해요.</string>
+    <string name="home_note">올린 물건은 우리 학교 학생 누구나 볼 수 있어요. 주인이나 주운 사람과는 앱 안에서 바로 채팅할 수 있어요.</string>
+    <string name="recent">최근 등록</string>
+    <string name="recent_empty">아직 등록된 물건이 없어요.</string>
+    <string name="action_lost">분실물 신고</string>
+    <string name="action_found">습득물 등록</string>
+
+    <!-- 목록 -->
+    <string name="title_found">주인을 찾아요</string>
+    <string name="title_lost">물건을 찾고 있어요</string>
+    <string name="search">검색</string>
+    <string name="search_hint">물건명, 장소, 특징 검색</string>
+    <string name="all">전체</string>
+
+    <!-- 안내 -->
+    <string name="title_guide">이용 안내</string>
+    <string name="guide">이용 안내</string>
+    <string name="guide_1">지갑, 휴대폰 같은 귀중품은 담임 선생님이나 교무실에 바로 맡겨 주세요.</string>
+    <string name="guide_2">이름, 연락처, 학번 같은 개인정보는 적지 마세요. 사진에도 얼굴이나 이름표가 나오지 않게 찍어 주세요.</string>
+    <string name="guide_3">물건을 찾았거나 주인에게 돌려주었다면 상세 화면이나 채팅방 메뉴에서 상태를 바꿔 주세요.</string>
+    <string name="guide_4">분실물을 신고하면 종류와 이름이 비슷한 습득물을 상세 화면에서 바로 보여 드려요.</string>
+    <string name="storage_title">저장과 개인정보</string>
+    <string name="storage_body">올린 물건과 채팅은 분실물 센터 서버(Google Firebase, 서울)에 저장돼요. 물건 글은 앱을 쓰는 사람 누구나 볼 수 있고, 채팅은 대화하는 두 사람만 볼 수 있어요. 불쾌한 글이나 대화는 신고해 주세요.</string>
+    <string name="info">정보</string>
+    <string name="homepage">학교 홈페이지</string>
+    <string name="version">앱 버전</string>
+
+    <!-- 등록 -->
+    <string name="label_photo">사진</string>
+    <string name="photo_add">사진 추가</string>
+    <string name="photo_note">얼굴이나 이름표가 찍히지 않게 물건만 찍어 주세요.</string>
+    <string name="label_name">물건명</string>
+    <string name="hint_name">예: 검은색 필통</string>
+    <string name="label_category">종류</string>
+    <string name="label_storage">지금 맡겨 둔 곳</string>
+    <string name="hint_storage">예: 교무실</string>
+    <string name="label_detail">특징</string>
+    <string name="hint_detail">색상, 브랜드, 붙어 있는 스티커 등 공개해도 되는 정보</string>
+    <string name="privacy_note">이름, 연락처, 학번 같은 개인정보는 적지 마세요.</string>
+    <string name="choose">선택해 주세요</string>
+
+    <!-- 상세 -->
+    <string name="detail_info">내용</string>
+    <string name="share">공유하기</string>
+    <string name="delete">삭제하기</string>
+    <string name="edit">수정</string>
+    <string name="photo_open">사진 크게 보기</string>
+</resources>
