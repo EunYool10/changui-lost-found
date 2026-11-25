@@ -20,6 +20,7 @@
     </style>
 
     <style name="Text.Caption" parent="">
+        <item name="android:lineBreakWordStyle">phrase</item>
         <item name="android:textSize">13sp</item>
         <item name="android:textColor">@color/text3</item>
         <item name="android:lineSpacingExtra">3dp</item>
@@ -35,11 +36,13 @@
     </style>
 
     <style name="Text.Row" parent="">
+        <item name="android:lineBreakWordStyle">phrase</item>
         <item name="android:textSize">15sp</item>
         <item name="android:textColor">@color/text</item>
     </style>
 
     <style name="Text.Guide" parent="">
+        <item name="android:lineBreakWordStyle">phrase</item>
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:paddingStart">16dp</item>
