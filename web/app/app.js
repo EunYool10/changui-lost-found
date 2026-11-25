@@ -1,7 +1,11 @@
 // 창의경영고 분실물 센터 — 웹 버전 (Android 앱과 같은 서버를 씁니다)
-import { firebaseConfig } from './config.js';
+import { firebaseConfig, kakaoRestKey, authServer } from './config.js';
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js';
-import { getAuth, onAuthStateChanged, signInAnonymously } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
+import {
+  getAuth, onAuthStateChanged, signInAnonymously, signOut, GoogleAuthProvider, linkWithPopup, signInWithCredential, signInWithCustomToken,
+  EmailAuthProvider, linkWithCredential, signInWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail,
+  reauthenticateWithCredential, updatePassword, reload,
+} from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js';
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager, memoryLocalCache,
   collection, doc, query, orderBy, limit, limitToLast, where, onSnapshot, getDoc, setDoc, updateDoc,
@@ -19,6 +23,7 @@ const MAX_PHOTO = 700000, MAX_THUMB = 30000, MAX_CHAT_PHOTO = 600000;
 // ---------- Firebase ----------
 const fbApp = initializeApp(firebaseConfig);
 const auth = getAuth(fbApp);
+auth.languageCode = 'ko';
 let db;
 try {
   db = initializeFirestore(fbApp, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
@@ -217,12 +222,19 @@ function matches(target) {
 }
 
 // ---------- 서버 ----------
+let authReadyResolve;
+const authReady = new Promise((r) => { authReadyResolve = r; });
 onAuthStateChanged(auth, (user) => {
   if (user) {
+    authReadyResolve();
+    if (S.uid !== user.uid && S.unsubChats) { S.unsubChats(); S.unsubChats = null; S.chats = []; }
     S.uid = user.uid;
     startListeners();
     refresh();
   } else {
+    if (S.unsubChats) { S.unsubChats(); S.unsubChats = null; }
+    S.uid = null;
+    S.chats = [];
     signInAnonymously(auth).catch(() => {
       S.problem = '서버에 연결하지 못했어요. 인터넷 연결을 확인한 뒤 새로고침해 주세요.';
       refresh();
@@ -237,7 +249,11 @@ function startListeners() {
       S.itemsLoaded = true;
       S.problem = null;
       refresh();
-    }, () => { S.problem = '목록을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.'; refresh(); });
+    }, () => {
+      S.unsubItems = null; // 오류가 나면 구독이 끊기므로 다음 로그인 때 다시 엽니다.
+      if (S.uid) S.problem = '목록을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.';
+      refresh();
+    });
   }
   if (!S.unsubChats) {
     S.unsubChats = onSnapshot(query(collection(db, 'chats'), where('members', 'array-contains', S.uid)), (snap) => {
@@ -282,12 +298,13 @@ async function openChat(item) {
     if ((d.data().leftBy || []).includes(S.uid)) updateDoc(ref, { leftBy: arrayRemove(S.uid) }).catch(() => {});
     return id;
   }
-  setDoc(ref, {
+  // 서버에 대화방이 생긴 뒤에 열어야 메시지 목록을 볼 권한이 생깁니다.
+  await setDoc(ref, {
     itemId: item.id, itemName: item.name, itemKind: item.kind, itemThumb: item.thumb, ownerUid: item.ownerUid,
     ownerName: item.ownerName, guestUid: S.uid, guestName: nickname(), members: [item.ownerUid, S.uid],
     createdAt: serverTimestamp(), lastText: '', lastSender: '', lastAt: serverTimestamp(),
     ownerReadAt: serverTimestamp(), guestReadAt: serverTimestamp(), blockedBy: '', leftBy: [],
-  }).catch(fail('대화방을 만들지 못했어요.'));
+  });
   return id;
 }
 function preview(type, text) {
@@ -770,13 +787,15 @@ function chatView(id) {
     <div class="scrim" id="scrim" hidden></div><aside class="drawer" id="drawer" aria-label="채팅방 메뉴" hidden></aside>`;
   const msgs = $('#msgs'), input = $('#input');
 
+  let unsubMsgs = null;
   const unsubChat = onSnapshot(chatRef, (d) => {
     if (!d.exists()) { view.innerHTML = '<div class="empty-big">대화방을 찾을 수 없어요.</div>'; return; }
     chat = chatFrom(d);
+    if (!unsubMsgs) listenMessages();
     render();
     markRead();
   }, () => { view.innerHTML = '<div class="empty-big">이 대화방을 볼 수 없어요.</div>'; });
-  const unsubMsgs = onSnapshot(query(collection(chatRef, 'messages'), orderBy('at', 'asc'), limitToLast(300)), (snap) => {
+  function listenMessages() { unsubMsgs = onSnapshot(query(collection(chatRef, 'messages'), orderBy('at', 'asc'), limitToLast(300)), (snap) => {
     messages = snap.docs.map((d) => {
       const x = d.data({ serverTimestamps: 'estimate' });
       return { id: d.id, sender: x.sender || '', type: x.type || 'text', text: x.text || '', image: x.image || '', at: ms(x.at), pending: d.metadata.hasPendingWrites };
@@ -784,7 +803,7 @@ function chatView(id) {
     renderMessages();
     if (drawerOpen) renderDrawer();
     markRead();
-  });
+  }, () => { if (unsubMsgs) unsubMsgs(); unsubMsgs = null; }); };
 
   function markRead() {
     if (!chat || !isUnread(chat) || chat.lastAt === markedAt || document.hidden) return;
@@ -986,7 +1005,7 @@ function chatView(id) {
 
   return {
     refresh: () => { if (chat) render(); },
-    cleanup: () => { unsubChat(); unsubMsgs(); document.removeEventListener('visibilitychange', onVisible); },
+    cleanup: () => { unsubChat(); if (unsubMsgs) unsubMsgs(); document.removeEventListener('visibilitychange', onVisible); },
   };
 }
 
@@ -1008,13 +1027,291 @@ const GUIDE = [
     '만날 때는 교무실 앞처럼 사람이 많은 학교 안 장소에서 만나요.',
     '불쾌한 말을 들었다면 채팅방 오른쪽 위 메뉴에서 신고하거나 차단할 수 있어요.']],
   ['자주 묻는 질문', false, [
-    ['로그인해야 하나요?', '아니요. 처음 열면 익명 계정이 자동으로 만들어져서 바로 쓸 수 있어요. 이름 대신 닉네임이 보여요.'],
+    ['로그인해야 하나요?', "아니요. 처음 열면 익명 계정이 자동으로 만들어져서 바로 쓸 수 있어요. 원하면 아래 '계정'에서 이메일로 가입하거나 Google·카카오로 로그인할 수 있어요."],
     ['닉네임은 어떻게 바꾸나요?', "아래 '내 정보'에서 바꿀 수 있어요. 실명이나 학번은 쓰지 마세요."],
-    ['브라우저 기록을 지우면 어떻게 되나요?', '익명 계정과 대화 목록이 사라져요. 올린 글은 남지만 다시 고칠 수는 없어요.']]],
+    ['브라우저 기록을 지우면 어떻게 되나요?', '가입하지 않았다면 익명 계정과 대화 목록이 사라져요. 이메일·Google·카카오로 로그인해 두면 다시 로그인해서 이어서 쓸 수 있어요.'],
+    ['비밀번호를 잊었다면요?', "아래 '계정'을 눌러 로그인 화면의 '비밀번호 찾기'에서 재설정 메일을 받을 수 있어요. 로그인한 뒤에는 '비밀번호 변경'으로 바꿀 수 있어요."]]],
 ];
 function guideHtml() {
   return GUIDE.map(([title, numbered, rows]) => `<div class="section-h" style="color:var(--text2);font-size:14px">${title}</div>
     <div class="section">${rows.map((r, i) => `<div class="step"><span class="no">${numbered ? i + 1 : '·'}</span><p>${Array.isArray(r) ? `<b>${esc(r[0])}</b><br>${esc(r[1])}` : esc(r)}</p></div>`).join('<div class="divider"></div>')}</div>`).join('');
+}
+
+// ---------- 계정 (선택): 로그인 화면 ----------
+const providerOf = (id) => (auth.currentUser?.providerData || []).find((p) => p.providerId === id) || null;
+const accountEmail = () => (providerOf('password') ? auth.currentUser.email : null);
+const googleEmail = () => { const p = providerOf('google.com'); return p ? (p.email || 'Google 계정') : null; };
+const kakaoLinked = () => !!S.uid && store.get('lf_kakao_uid') === S.uid;
+const loggedIn = () => !!(accountEmail() || googleEmail() || kakaoLinked());
+const validEmail = (s) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s) && s.length <= 100;
+function passwordProblem(pw) {
+  if (pw.length < 8) return '비밀번호는 8자 이상으로 만들어 주세요.';
+  if (!/[A-Za-z]/.test(pw) || !/[0-9]/.test(pw)) return '비밀번호에 영문과 숫자를 함께 넣어 주세요.';
+  return null;
+}
+function authError(e) {
+  const c = (e && e.code) || '';
+  if (c === 'auth/email-already-in-use' || c === 'auth/credential-already-in-use' || c === 'auth/provider-already-linked') return "이미 가입된 이메일이에요. 로그인 화면에서 로그인해 주세요.";
+  if (c === 'auth/weak-password' || c === 'auth/password-does-not-meet-requirements') return '비밀번호가 너무 쉬워요. 8자 이상, 영문과 숫자를 섞어 주세요.';
+  if (c === 'auth/invalid-credential' || c === 'auth/wrong-password' || c === 'auth/user-not-found' || c === 'auth/invalid-email') return '이메일이나 비밀번호가 맞지 않아요.';
+  if (c === 'auth/too-many-requests') return '너무 여러 번 시도했어요. 잠시 뒤 다시 해 주세요.';
+  if (c === 'auth/network-request-failed') return '인터넷 연결을 확인해 주세요.';
+  if (c === 'auth/requires-recent-login') return '보안을 위해 다시 로그인한 뒤 해 주세요.';
+  return '처리하지 못했어요. 잠시 뒤 다시 해 주세요.';
+}
+function hasAnonymousData() {
+  return !loggedIn() && (S.chats.length > 0 || S.items.some((r) => r.ownerUid === S.uid));
+}
+function afterLogin(method, message) {
+  store.set('lf_last_login', method);
+  toast(message);
+  refresh();
+  return true;
+}
+
+async function googleLogin(showError) {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+  try {
+    await linkWithPopup(auth.currentUser, provider);
+    return afterLogin('google', 'Google 계정으로 로그인했어요. 지금 글과 대화는 그대로예요.');
+  } catch (e) {
+    if (e.code === 'auth/credential-already-in-use') {
+      const cred = GoogleAuthProvider.credentialFromError(e);
+      const k = await dialog({ title: '이미 쓰던 계정이에요', text: '이 Google 계정은 다른 기기나 앱에서 이미 쓰던 계정이에요. 그 계정으로 바꾸면 그 계정의 글과 대화가 보이고, 지금 익명으로 올린 글과 대화는 여기서 더 이상 보이지 않아요.', actions: [['cancel', '취소', 'muted'], ['ok', '그 계정으로 바꾸기']] });
+      if (k === 'ok' && cred) {
+        try { await signInWithCredential(auth, cred); return afterLogin('google', 'Google 계정으로 바꿨어요.'); } catch (err) { showError(authError(err)); }
+      }
+    } else if (e.code === 'auth/popup-blocked') showError('팝업이 막혔어요. 브라우저에서 이 사이트의 팝업을 허용해 주세요.');
+    else if (e.code !== 'auth/popup-closed-by-user' && e.code !== 'auth/cancelled-popup-request') showError(authError(e));
+  }
+  return false;
+}
+
+// 카카오: 카카오 로그인 페이지로 갔다가 ?code= 를 들고 이 페이지로 돌아옵니다.
+const kakaoRedirectUri = () => location.origin + location.pathname;
+function kakaoLogin(showError) {
+  if (!kakaoRestKey || !authServer) return showError('카카오 로그인은 준비 중이에요. Google이나 이메일로 먼저 이용해 주세요.');
+  const state = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  try { sessionStorage.setItem('lf_kakao_state', state); } catch { /* 무시 */ }
+  location.href = 'https://kauth.kakao.com/oauth/authorize?response_type=code'
+    + '&client_id=' + encodeURIComponent(kakaoRestKey)
+    + '&redirect_uri=' + encodeURIComponent(kakaoRedirectUri())
+    + '&state=' + encodeURIComponent(state);
+}
+async function finishKakaoRedirect() {
+  const q = new URLSearchParams(location.search);
+  const code = q.get('code'), state = q.get('state');
+  if (!code && !q.get('error')) return;
+  let saved = null;
+  try { saved = sessionStorage.getItem('lf_kakao_state'); sessionStorage.removeItem('lf_kakao_state'); } catch { /* 무시 */ }
+  history.replaceState(null, '', location.pathname + location.hash);
+  if (!code || !state || state !== saved) { if (code) toast('카카오 로그인을 다시 해 주세요.'); return; }
+  toast('카카오 계정을 확인하고 있어요. 처음에는 30초쯤 걸릴 수 있어요.');
+  try {
+    await authReady;
+    const idToken = auth.currentUser ? await auth.currentUser.getIdToken() : '';
+    const r = await fetch(authServer + '/auth/kakao', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code, redirectUri: kakaoRedirectUri(), idToken }),
+    });
+    const j = await r.json();
+    if (!r.ok || !j.customToken) throw new Error('kakao');
+    await signInWithCustomToken(auth, j.customToken);
+    store.set('lf_kakao_uid', auth.currentUser.uid);
+    store.set('lf_last_login', 'kakao');
+    toast(j.switched ? '카카오로 쓰던 계정으로 바꿨어요.' : '카카오 계정으로 로그인했어요.');
+    refresh();
+  } catch {
+    toast('카카오 로그인을 하지 못했어요. 잠시 뒤 다시 해 주세요.');
+  }
+}
+
+const GOOGLE_G = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>';
+const KAKAO_BUBBLE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#191919" d="M12 3.5C6.75 3.5 2.5 6.85 2.5 10.98c0 2.66 1.77 5 4.43 6.32l-.9 3.31c-.08.29.25.52.5.35l3.95-2.62c.49.05.99.08 1.52.08 5.25 0 9.5-3.35 9.5-7.48S17.25 3.5 12 3.5z"/></svg>';
+
+const MAIL_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20,4H4C2.9,4 2.01,4.9 2.01,6L2,18c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V6C22,4.9 21.1,4 20,4zM20,18H4V8l8,5 8,-5V18zM12,11L4,6h16L12,11z"/></svg>';
+const LOCK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18,8h-1V6c0,-2.76 -2.24,-5 -5,-5S7,3.24 7,6v2H6c-1.1,0 -2,0.9 -2,2v10c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2V10C20,8.9 19.1,8 18,8zM9,6c0,-1.66 1.34,-3 3,-3s3,1.34 3,3v2H9V6zM18,20H6V10h12V20zM12,17c1.1,0 2,-0.9 2,-2s-0.9,-2 -2,-2 -2,0.9 -2,2 0.9,2 2,2z"/></svg>';
+const EYE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12,4.5C7,4.5 2.73,7.61 1,12c1.73,4.39 6,7.5 11,7.5s9.27,-3.11 11,-7.5c-1.73,-4.39 -6,-7.5 -11,-7.5zM12,17c-2.76,0 -5,-2.24 -5,-5s2.24,-5 5,-5 5,2.24 5,5 -2.24,5 -5,5zM12,9c-1.66,0 -3,1.34 -3,3s1.34,3 3,3 3,-1.34 3,-3 -1.34,-3 -3,-3z"/></svg>';
+const EYE_OFF_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12,7c2.76,0 5,2.24 5,5 0,0.65 -0.13,1.26 -0.36,1.83l2.92,2.92c1.51,-1.26 2.7,-2.89 3.43,-4.75 -1.73,-4.39 -6,-7.5 -11,-7.5 -1.4,0 -2.74,0.25 -3.98,0.7l2.16,2.16C10.74,7.13 11.35,7 12,7zM2,4.27l2.28,2.28 0.46,0.46C3.08,8.3 1.78,10.02 1,12c1.73,4.39 6,7.5 11,7.5 1.55,0 3.03,-0.3 4.38,-0.84l0.42,0.42L19.73,22 21,20.73 3.27,3 2,4.27zM7.53,9.8l1.55,1.55c-0.05,0.21 -0.08,0.43 -0.08,0.65 0,1.66 1.34,3 3,3 0.22,0 0.44,-0.03 0.65,-0.08l1.55,1.55c-0.67,0.33 -1.41,0.53 -2.2,0.53 -2.76,0 -5,-2.24 -5,-5 0,-0.79 0.2,-1.53 0.53,-2.2zM11.84,9.02l3.15,3.15 0.02,-0.16c0,-1.66 -1.34,-3 -3,-3l-0.17,0.01z"/></svg>';
+const CLOSE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19,6.41L17.59,5 12,10.59 6.41,5 5,6.41 10.59,12 5,17.59 6.41,19 12,13.41 17.59,19 19,17.59 13.41,12z"/></svg>';
+
+const LOGIN_MODES = {
+  login: {
+    title: '다시 만나서 반가워요', button: '로그인', bottom: ['아직 계정이 없으신가요?', '회원가입', 'signup'],
+    fields: [['이메일', 'email', 'username', '이메일 주소를 입력하세요'], ['비밀번호', 'password', 'current-password', '비밀번호를 입력하세요']],
+  },
+  signup: {
+    title: '회원가입', button: '가입하고 인증 메일 받기', bottom: ['이미 계정이 있으신가요?', '로그인', 'login'],
+    sub: '지금 쓰던 글과 대화는 그대로 남아요.\n가입하면 인증 메일을 보내 드려요.',
+    fields: [['이메일', 'email', 'email', '이메일 주소를 입력하세요'], ['비밀번호', 'password', 'new-password', '영문+숫자 8자 이상'], ['비밀번호 확인', 'password', 'new-password', '한 번 더 입력하세요']],
+  },
+  reset: {
+    title: '비밀번호 찾기', button: '재설정 메일 받기', bottom: ['비밀번호가 생각났나요?', '로그인', 'login'],
+    sub: '가입한 이메일을 적으면\n비밀번호를 새로 만드는 메일을 보내 드려요.',
+    fields: [['이메일', 'email', 'email', '이메일 주소를 입력하세요']],
+  },
+  password: {
+    title: '비밀번호 변경', button: '변경하기',
+    sub: '지금 비밀번호를 확인한 뒤 새 비밀번호로 바꿔요.',
+    fields: [['지금 비밀번호', 'password', 'current-password', '지금 비밀번호를 입력하세요'], ['새 비밀번호', 'password', 'new-password', '영문+숫자 8자 이상'], ['새 비밀번호 확인', 'password', 'new-password', '한 번 더 입력하세요']],
+  },
+};
+
+/** 로그인 모달. 로그인 / 회원가입 / 비밀번호 찾기 / 비밀번호 변경을 카드 하나에서 바꿔 가며 보여 줍니다. */
+function openLogin(startMode) {
+  const bg = document.createElement('div');
+  bg.className = 'dialog-bg login-bg';
+  document.body.appendChild(bg);
+  const close = () => { bg.remove(); document.removeEventListener('keydown', onKey); };
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey);
+  bg.addEventListener('click', (e) => { if (e.target === bg) close(); });
+
+  function render(mode) {
+    const M = LOGIN_MODES[mode];
+    const sub = mode === 'login'
+      ? (hasAnonymousData() ? '다른 기기에서 가입한 계정으로 로그인하면, 지금 익명으로 올린 글과 대화는 이 브라우저에서 더 이상 보이지 않아요.' : '계정에 로그인하고 글과 대화를 어디서든 이어서 보세요.')
+      : M.sub;
+    const last = store.get('lf_last_login') || '';
+    bg.innerHTML = `<div class="login-card" role="dialog" aria-modal="true" aria-labelledby="lm-title">
+      <button class="icon-btn lm-close" type="button" aria-label="닫기">${CLOSE_ICON}</button>
+      <h2 id="lm-title">${esc(M.title)}</h2>
+      <p class="lm-sub">${esc(sub)}</p>
+      <form id="lm-form" novalidate>
+        ${M.fields.map(([label, type, auto, hint], i) => `<label class="lm-label" for="lm${i}">${esc(label)}</label>
+          <div class="lm-box">${type === 'email' ? MAIL_ICON : LOCK_ICON}<input id="lm${i}" type="${type}" placeholder="${esc(hint)}" autocomplete="${auto}" maxlength="${type === 'email' ? 100 : 64}">
+          ${type === 'password' ? `<button class="lm-eye" type="button" data-eye="${i}" aria-label="비밀번호 보기">${EYE_OFF_ICON}</button>` : ''}</div>`).join('')}
+        ${mode === 'login' ? '<div class="lm-forgot"><button type="button" data-mode="reset">비밀번호를 잊으셨나요?</button></div>' : ''}
+        <div class="error" id="lm-err" hidden></div>
+        <div class="lm-done" id="lm-done" hidden></div>
+        <button class="btn primary lm-main" id="lm-main" type="submit">${esc(M.button)}</button>
+      </form>
+      ${mode === 'login' ? `<div class="lm-or"><span>또는</span></div>
+      <div class="lm-sns">
+        <button type="button" class="lm-google" id="lm-google">${GOOGLE_G}<span>Google</span>${last === 'google' ? '<i class="recent">최근 로그인</i>' : ''}</button>
+        <button type="button" class="lm-kakao" id="lm-kakao">${KAKAO_BUBBLE}<span>카카오</span>${last === 'kakao' ? '<i class="recent">최근 로그인</i>' : ''}</button>
+      </div>` : ''}
+      ${M.bottom ? `<p class="lm-bottom">${esc(M.bottom[0])} <button type="button" data-mode="${M.bottom[2]}">${esc(M.bottom[1])}</button></p>` : ''}
+    </div>`;
+    const card = bg.querySelector('.login-card');
+    const err = card.querySelector('#lm-err'), done = card.querySelector('#lm-done'), main = card.querySelector('#lm-main');
+    const showError = (m) => { err.textContent = m || ''; err.hidden = !m; };
+    const showDone = (m) => {
+      done.textContent = m; done.hidden = false;
+      card.querySelectorAll('.lm-label, .lm-box, .lm-forgot').forEach((el) => { el.hidden = true; });
+      showError(null);
+      main.textContent = '확인';
+      main.dataset.done = '1';
+    };
+    card.querySelector('.lm-close').onclick = close;
+    card.querySelectorAll('[data-mode]').forEach((b) => { b.onclick = () => render(b.dataset.mode); });
+    card.querySelectorAll('[data-eye]').forEach((b) => {
+      b.onclick = () => {
+        const input = card.querySelector('#lm' + b.dataset.eye);
+        const show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        b.innerHTML = show ? EYE_ICON : EYE_OFF_ICON;
+        b.setAttribute('aria-label', show ? '비밀번호 숨기기' : '비밀번호 보기');
+      };
+    });
+    const g = card.querySelector('#lm-google');
+    if (g) g.onclick = async () => { if (await googleLogin(showError)) close(); };
+    const k = card.querySelector('#lm-kakao');
+    if (k) k.onclick = () => kakaoLogin(showError);
+    const first = card.querySelector('input');
+    if (first) setTimeout(() => first.focus(), 30);
+
+    card.querySelector('#lm-form').onsubmit = async (ev) => {
+      ev.preventDefault();
+      if (main.dataset.done) return close();
+      if (!auth.currentUser) return showError('서버에 연결하는 중이에요. 잠시 뒤 다시 눌러 주세요.');
+      const [a = '', b = '', c = ''] = M.fields.map((_, i) => card.querySelector('#lm' + i).value.trim());
+      showError(null);
+      const busy = (on) => { main.disabled = on; main.textContent = on ? '확인하는 중…' : M.button; };
+      try {
+        if (mode === 'signup') {
+          if (!validEmail(a)) return showError('이메일 주소를 확인해 주세요.');
+          const p = passwordProblem(b); if (p) return showError(p);
+          if (b !== c) return showError('비밀번호 확인이 달라요.');
+          busy(true);
+          const r = await linkWithCredential(auth.currentUser, EmailAuthProvider.credential(a, b));
+          await sendEmailVerification(r.user).catch(() => {});
+          busy(false);
+          store.set('lf_last_login', 'email');
+          refresh();
+          showDone(`${a} 메일함에서 '이메일을 인증하세요' 메일의 링크를 눌러 주세요. 인증을 마치면 '이용 방법 › 내 정보'에서 '인증 확인'을 누르면 돼요.\n\n메일이 안 보이면 스팸함도 확인해 주세요.`);
+        } else if (mode === 'reset') {
+          if (!validEmail(a)) return showError('이메일 주소를 확인해 주세요.');
+          busy(true);
+          try { await sendPasswordResetEmail(auth, a); } catch (e) {
+            if (e.code === 'auth/network-request-failed' || e.code === 'auth/too-many-requests') { busy(false); return showError(authError(e)); }
+          }
+          busy(false);
+          // 가입 여부를 알려 주지 않도록 같은 안내를 보여 줍니다.
+          showDone(`가입된 이메일이라면 ${a}로 비밀번호 재설정 메일을 보냈어요. 메일의 링크에서 새 비밀번호를 만든 뒤 로그인해 주세요.`);
+        } else if (mode === 'password') {
+          if (!accountEmail()) return showError('이메일로 가입한 계정에서만 바꿀 수 있어요.');
+          if (!a) return showError('지금 비밀번호를 적어 주세요.');
+          const p = passwordProblem(b); if (p) return showError(p);
+          if (b !== c) return showError('새 비밀번호 확인이 달라요.');
+          if (a === b) return showError('지금과 다른 비밀번호로 만들어 주세요.');
+          busy(true);
+          try { await reauthenticateWithCredential(auth.currentUser, EmailAuthProvider.credential(accountEmail(), a)); } catch (e) {
+            busy(false);
+            return showError(e.code === 'auth/too-many-requests' ? authError(e) : '지금 비밀번호가 맞지 않아요.');
+          }
+          await updatePassword(auth.currentUser, b);
+          busy(false);
+          toast('비밀번호를 바꿨어요.');
+          close();
+        } else {
+          if (!validEmail(a)) return showError('이메일 주소를 확인해 주세요.');
+          if (!b) return showError('비밀번호를 적어 주세요.');
+          busy(true);
+          const r = await signInWithEmailAndPassword(auth, a, b);
+          busy(false);
+          if (!r.user.emailVerified) {
+            await sendEmailVerification(r.user).catch(() => {});
+            await signOut(auth);
+            return showDone(`아직 인증하지 않은 계정이에요. ${a}로 인증 메일을 다시 보냈어요. 메일의 링크를 누른 뒤 다시 로그인해 주세요.`);
+          }
+          store.set('lf_last_login', 'email');
+          toast('로그인했어요.');
+          close();
+        }
+      } catch (e) {
+        busy(false);
+        showError(authError(e));
+      }
+    };
+  }
+  render(startMode);
+}
+
+function accountRows(email, google) {
+  if (!email && !google && !kakaoLinked()) return '';
+  const rows = [];
+  if (email && !auth.currentUser.emailVerified) rows.push(['resend', '인증 메일 다시 보내기'], ['check', '인증 확인']);
+  if (email) rows.push(['pw', '비밀번호 변경']);
+  rows.push(['out', '로그아웃']);
+  return rows.map(([k, label]) => `<div class="divider"></div><button class="row act-row ${k === 'out' ? 'red' : ''}" data-acct="${k}">${label}</button>`).join('');
+}
+
+async function accountAction(k) {
+  const email = accountEmail();
+  if (k === 'resend') sendEmailVerification(auth.currentUser).then(() => toast(`${email}로 인증 메일을 보냈어요.`)).catch((e) => toast(authError(e)));
+  else if (k === 'check') {
+    try {
+      await reload(auth.currentUser);
+      if (auth.currentUser.emailVerified) { await auth.currentUser.getIdToken(true); toast('인증을 마쳤어요.'); } else toast('아직 인증되지 않았어요. 메일의 링크를 눌러 주세요.');
+    } catch (e) { toast(authError(e)); }
+    refresh();
+  } else if (k === 'pw') openLogin('password');
+  else if (k === 'out') {
+    const ok = await dialog({ title: '로그아웃할까요?', text: '로그아웃하면 새 익명 계정으로 바뀌어요. 다시 같은 계정으로 로그인하면 지금 글과 대화가 돌아와요.', actions: [['cancel', '취소', 'muted'], ['ok', '로그아웃', 'danger']] });
+    if (ok === 'ok') { store.set('lf_kakao_uid', ''); await signOut(auth); toast('로그아웃했어요.'); }
+  }
 }
 
 // ---------- 내 정보 ----------
@@ -1022,10 +1319,20 @@ function meView() {
   setBar({ title: '이용 방법' });
   const render = () => {
     const mine = S.items.filter((r) => r.ownerUid === S.uid);
+    const email = accountEmail(), google = googleEmail();
+    const verified = !!auth.currentUser?.emailVerified;
+    const acct = email
+      ? { value: verified ? email : `${email} · 인증 필요`, color: verified ? 'var(--text2)' : 'var(--danger)',
+        note: verified ? '이메일 계정으로 로그인되어 있어요. 다른 휴대폰이나 앱에서 같은 이메일로 로그인하면 글과 대화를 이어서 볼 수 있어요. 다른 사람에게는 이메일이 아니라 닉네임만 보여요.'
+          : "메일함에서 '이메일을 인증하세요' 메일의 링크를 눌러 인증을 마쳐 주세요. 인증해야 다른 기기에서 이 계정으로 로그인할 수 있어요. 메일이 없으면 스팸함도 확인해 주세요." }
+      : (google || kakaoLinked()) ? { value: google || '카카오 계정', color: 'var(--text2)', note: (google ? 'Google' : '카카오') + ' 계정으로 로그인되어 있어요. 다른 휴대폰이나 앱에서 같은 계정으로 로그인하면 글과 대화를 이어서 볼 수 있어요. 다른 사람에게는 이메일이 아니라 닉네임만 보여요.' }
+        : { value: '로그인·회원가입', color: 'var(--accent)', note: '로그인 없이 익명 계정으로 쓰고 있어요. 이메일로 가입하거나 Google·카카오로 로그인해 두면 브라우저 기록을 지우거나 다른 기기·앱에서도 지금 글과 대화를 이어서 볼 수 있어요. 가입은 선택이에요.' };
     view.innerHTML = `<div class="page">${guideHtml()}
       <div class="section-h">내 정보</div>
       <div class="section"><button class="row" id="nick"><span class="grow">닉네임</span><span style="color:var(--text2)">${esc(nickname())}</span>${icon('chev', 'chev')}</button>
-        <p class="caption" style="padding:2px 16px 14px;margin:0">로그인 없이 익명 계정으로 이용하고 있어요. 브라우저의 사이트 데이터를 지우면 이 계정과 대화 목록도 함께 사라져요.</p></div>
+        <div class="divider"></div>
+        <button class="row" id="account"><span>계정</span><span class="grow" style="text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:${acct.color}">${esc(acct.value)}</span>${icon('chev', 'chev')}</button>${accountRows(email, google)}
+        <p class="caption" style="padding:12px 16px 14px;margin:0">${esc(acct.note)}</p></div>
       <div class="section-h">내가 올린 물건</div>
       <div class="section list">${statusBlock() || (mine.length ? mine.map(itemRow).join('') : '<div class="empty">아직 올린 물건이 없어요.</div>')}</div>
       <div class="section-h">저장과 개인정보</div>
@@ -1035,6 +1342,8 @@ function meView() {
         <a class="row" href="${HOMEPAGE}" target="_blank" rel="noopener">학교 홈페이지<span class="grow"></span>${icon('chev', 'chev')}</a><div class="divider"></div>
         <div class="row"><span class="grow">버전</span><span style="color:var(--text3)">웹 ${VERSION}</span></div></div>
     </div>`;
+    $('#account').onclick = () => { if (!loggedIn()) openLogin('login'); };
+    document.querySelectorAll('[data-acct]').forEach((b) => { b.onclick = () => accountAction(b.dataset.acct); });
     $('#nick').onclick = async () => {
       const body = '<p>채팅과 물건 글에 보이는 이름이에요. 실명이나 학번은 쓰지 마세요. (12자까지)</p><input class="input" id="nick-in" maxlength="12">';
       let value = '';
@@ -1066,3 +1375,4 @@ window.addEventListener('appinstalled', () => { $('#banner').innerHTML = ''; toa
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(() => {});
 
 route();
+finishKakaoRedirect();

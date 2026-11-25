@@ -5,4 +5,6 @@
     <string name="google_api_key" translatable="false">AIzaSyBGhSqym-t6c397eBnBza1i2xd1ebNIfac</string>
     <string name="project_id" translatable="false">changui-lostfound</string>
     <string name="gcm_defaultSenderId" translatable="false">621066407121</string>
+    <!-- Google 로그인용 OAuth 웹 클라이언트 ID (공개 값) -->
+    <string name="default_web_client_id" translatable="false">621066407121-0334fl1msss13ch6sn52l54s2e9hp0mo.apps.googleusercontent.com</string>
 </resources>

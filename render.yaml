@@ -1,0 +1,22 @@
+# Render Blueprint — 카카오 로그인 서버 (New › Blueprint 에서 이 저장소를 고르면 만들어집니다)
+services:
+  - type: web
+    name: changui-lostfound-auth
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: server
+    buildCommand: npm install --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: FIREBASE_SERVICE_ACCOUNT
+        sync: false
+      - key: KAKAO_APP_ID
+        sync: false
+      - key: KAKAO_REST_API_KEY
+        sync: false
+      - key: KAKAO_CLIENT_SECRET
+        sync: false
+      - key: ALLOWED_ORIGINS
+        value: https://eunyool10.github.io

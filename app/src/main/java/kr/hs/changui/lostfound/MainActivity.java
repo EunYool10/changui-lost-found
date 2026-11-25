@@ -54,9 +54,10 @@ public class MainActivity extends Activity implements Repo.Listener {
                     "만날 때는 교무실 앞처럼 사람이 많은 학교 안 장소에서 만나요.",
                     "불쾌한 말을 들었다면 채팅방 오른쪽 위 메뉴에서 신고하거나 차단할 수 있어요."},
             {"자주 묻는 질문",
-                    "로그인해야 하나요? 아니요. 앱을 열면 익명 계정이 자동으로 만들어져서 바로 쓸 수 있어요. 이름 대신 닉네임이 보여요.",
+                    "로그인해야 하나요? 아니요. 앱을 열면 익명 계정이 자동으로 만들어져서 바로 쓸 수 있어요. 원하면 아래 '계정'에서 이메일로 가입하거나 Google·카카오로 로그인할 수 있어요.",
                     "닉네임은 어떻게 바꾸나요? 아래 '내 정보'에서 바꿀 수 있어요. 실명이나 학번은 쓰지 마세요.",
-                    "앱을 지우면 어떻게 되나요? 익명 계정과 대화 목록이 사라져요. 올린 글은 남지만 다시 고칠 수는 없어요."},
+                    "앱을 지우면 어떻게 되나요? 가입하지 않았다면 익명 계정과 대화 목록이 사라져요. 이메일·Google·카카오로 로그인해 두면 다시 로그인해서 이어서 쓸 수 있어요.",
+                    "비밀번호를 잊었다면요? 아래 '계정'을 눌러 로그인 화면의 '비밀번호 찾기'에서 재설정 메일을 받을 수 있어요. 로그인한 뒤에는 '비밀번호 변경'으로 바꿀 수 있어요."},
     };
     private static final int[] NAV_LABELS = {
             R.string.nav_home, R.string.nav_found, R.string.nav_lost, R.string.nav_chat, R.string.nav_me};
@@ -361,12 +362,38 @@ public class MainActivity extends Activity implements Repo.Listener {
             guide.addView(box);
         }
         mePage.findViewById(R.id.row_nickname).setOnClickListener(v -> editNickname());
+        mePage.findViewById(R.id.row_account).setOnClickListener(v -> {
+            if (repo.accountEmail() == null && repo.googleEmail() == null && !repo.kakaoLinked()) {
+                LoginActivity.open(this, LoginActivity.LOGIN);
+            }
+        });
         mePage.findViewById(R.id.row_homepage).setOnClickListener(v -> Ui.openUrl(this, Ui.HOMEPAGE));
         ((TextView) mePage.findViewById(R.id.version_value)).setText(versionName());
     }
 
     private void renderMe() {
         ((TextView) mePage.findViewById(R.id.nickname_value)).setText(repo.nickname());
+        String google = repo.googleEmail();
+        String email = repo.accountEmail();
+        renderAccountActions(email, google);
+        TextView value = mePage.findViewById(R.id.account_value);
+        TextView note = mePage.findViewById(R.id.account_note);
+        value.setTextColor(getColor(R.color.text2));
+        if (email != null) {
+            boolean ok = repo.emailVerified();
+            value.setText(ok ? email : email + " · 인증 필요");
+            if (!ok) value.setTextColor(getColor(R.color.danger));
+            note.setText(ok
+                    ? "이메일 계정으로 로그인되어 있어요. 다른 휴대폰이나 웹에서 같은 이메일로 로그인하면 글과 대화를 이어서 볼 수 있어요. 다른 사람에게는 이메일이 아니라 닉네임만 보여요."
+                    : "메일함에서 '이메일을 인증하세요' 메일의 링크를 눌러 인증을 마쳐 주세요. 인증해야 다른 기기에서 이 계정으로 로그인할 수 있어요. 메일이 없으면 스팸함도 확인해 주세요.");
+        } else if (google != null || repo.kakaoLinked()) {
+            value.setText(google != null ? google : "카카오 계정");
+            note.setText((google != null ? "Google" : "카카오") + " 계정으로 로그인되어 있어요. 다른 휴대폰이나 웹에서 같은 계정으로 로그인하면 글과 대화를 이어서 볼 수 있어요. 다른 사람에게는 이메일이 아니라 닉네임만 보여요.");
+        } else {
+            value.setText("로그인·회원가입");
+            value.setTextColor(getColor(R.color.accent));
+            note.setText("로그인 없이 익명 계정으로 쓰고 있어요. 이메일로 가입하거나 Google·카카오로 로그인해 두면 앱을 지우거나 다른 기기·웹에서도 지금 글과 대화를 이어서 볼 수 있어요. 가입은 선택이에요.");
+        }
         LinearLayout mine = mePage.findViewById(R.id.my_items);
         mine.removeAllViews();
         String me = repo.uid();
@@ -403,6 +430,47 @@ public class MainActivity extends Activity implements Repo.Listener {
                         repo.setNickname(name);
                         Ui.toast(this, "앞으로 올리는 글과 새 대화에 '" + name + "'(으)로 보여요.");
                     }
+                })
+                .setNegativeButton("취소", null)
+                .show();
+    }
+
+    // ---- 계정 (선택): 로그인 화면은 LoginActivity ----
+
+    private void renderAccountActions(String email, String google) {
+        LinearLayout box = mePage.findViewById(R.id.account_actions);
+        box.removeAllViews();
+        if (email == null && google == null && !repo.kakaoLinked()) return;
+        if (email != null && !repo.emailVerified()) {
+            addAction(box, "인증 메일 다시 보내기", false, () -> repo.resendVerification((r, e) ->
+                    Ui.toast(this, e != null ? e : email + "로 인증 메일을 보냈어요.")));
+            addAction(box, "인증 확인", false, () -> repo.checkVerified((ok, e) -> Ui.toast(this,
+                    e != null ? e : ok ? "인증을 마쳤어요." : "아직 인증되지 않았어요. 메일의 링크를 눌러 주세요.")));
+        }
+        if (email != null) addAction(box, "비밀번호 변경", false, () -> LoginActivity.open(this, LoginActivity.PASSWORD));
+        addAction(box, "로그아웃", true, this::askSignOut);
+    }
+
+    private void addAction(LinearLayout box, String label, boolean danger, Runnable action) {
+        Ui.addDivider(box);
+        TextView row = new TextView(this);
+        row.setText(label);
+        row.setTextSize(15);
+        row.setTextColor(getColor(danger ? R.color.danger : R.color.text));
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        row.setBackgroundResource(R.drawable.bg_row);
+        row.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), 0);
+        row.setOnClickListener(v -> action.run());
+        box.addView(row, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 52)));
+    }
+
+    private void askSignOut() {
+        new AlertDialog.Builder(this)
+                .setTitle("로그아웃할까요?")
+                .setMessage("로그아웃하면 새 익명 계정으로 바뀌어요. 다시 같은 계정으로 로그인하면 지금 글과 대화가 돌아와요.")
+                .setPositiveButton("로그아웃", (d, w) -> {
+                    repo.signOut();
+                    Ui.toast(this, "로그아웃했어요.");
                 })
                 .setNegativeButton("취소", null)
                 .show();

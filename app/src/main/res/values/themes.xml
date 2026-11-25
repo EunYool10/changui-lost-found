@@ -18,6 +18,14 @@
 
     <style name="Theme.LostFound" parent="Base.Theme.LostFound" />
 
+    <!-- 로그인 모달: 뒤 화면이 비쳐 보이게 -->
+    <style name="Theme.LostFound.Modal" parent="Theme.LostFound">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@android:style/Animation.Dialog</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+    </style>
+
     <style name="LostFound.Dialog" parent="android:Theme.Material.Light.Dialog.Alert">
         <item name="android:colorPrimary">@color/accent_fill</item>
         <item name="android:colorAccent">@color/accent</item>

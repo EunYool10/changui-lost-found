@@ -4,8 +4,20 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.widget.Toast;
 
+import com.google.firebase.FirebaseNetworkException;
+import com.google.firebase.FirebaseTooManyRequestsException;
+import com.google.firebase.auth.AuthCredential;
+import com.google.firebase.auth.AuthResult;
+import com.google.firebase.auth.EmailAuthProvider;
 import com.google.firebase.auth.FirebaseAuth;
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException;
+import com.google.firebase.auth.FirebaseAuthInvalidUserException;
+import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException;
+import com.google.firebase.auth.FirebaseAuthUserCollisionException;
+import com.google.firebase.auth.FirebaseAuthWeakPasswordException;
 import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.auth.GoogleAuthProvider;
+import com.google.firebase.auth.UserInfo;
 import com.google.firebase.firestore.DocumentReference;
 import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.FieldValue;
@@ -61,6 +73,7 @@ final class Repo {
     private boolean itemsLoaded;
     private ListenerRegistration itemsReg;
     private ListenerRegistration chatsReg;
+    private String listenedUid;
     private String problem;
 
     static synchronized Repo get(Context context) {
@@ -73,6 +86,276 @@ final class Repo {
         auth = FirebaseAuth.getInstance();
         db = FirebaseFirestore.getInstance();
         prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        auth.addAuthStateListener(a -> onAuthChanged());
+    }
+
+    /** Google 로그인/로그아웃으로 계정이 바뀌면 채팅 목록을 새 계정 것으로 다시 받습니다. */
+    private void onAuthChanged() {
+        String uid = uid();
+        if (uid == null) {
+            if (chatsReg != null) chatsReg.remove();
+            chatsReg = null;
+            listenedUid = null;
+            chats = new ArrayList<>();
+            notifyListeners();
+            start(); // 로그아웃하면 새 익명 계정으로 이어서 씁니다.
+            return;
+        }
+        if (itemsReg == null) listenItems();
+        if (!uid.equals(listenedUid)) {
+            if (chatsReg != null) chatsReg.remove();
+            chatsReg = null;
+            chats = new ArrayList<>();
+            listenChats();
+        }
+        notifyListeners();
+    }
+
+    // ---- Google 로그인 (선택) ----
+
+    /** 연결된 Google 계정 이메일. 익명으로만 쓰는 중이면 null */
+    String googleEmail() {
+        FirebaseUser u = auth.getCurrentUser();
+        if (u == null) return null;
+        for (UserInfo info : u.getProviderData()) {
+            if (GoogleAuthProvider.PROVIDER_ID.equals(info.getProviderId())) {
+                return info.getEmail() == null ? "Google 계정" : info.getEmail();
+            }
+        }
+        return null;
+    }
+
+    private AuthCredential pendingGoogle;
+
+    /**
+     * 지금 익명 계정에 Google 계정을 연결합니다. 글과 대화가 그대로 남습니다.
+     * 이미 다른 기기에서 쓰던 Google 계정이면 "collision"을 돌려주고, switchToGoogle()로 바꿀 수 있습니다.
+     */
+    void linkGoogle(String idToken, Callback<String> cb) {
+        AuthCredential cred = GoogleAuthProvider.getCredential(idToken, null);
+        pendingGoogle = cred;
+        FirebaseUser u = auth.getCurrentUser();
+        if (u == null) {
+            auth.signInWithCredential(cred)
+                    .addOnSuccessListener(r -> cb.done("signed_in", null))
+                    .addOnFailureListener(e -> cb.done(null, "로그인하지 못했어요."));
+            return;
+        }
+        u.linkWithCredential(cred)
+                .addOnSuccessListener(r -> {
+                    notifyListeners();
+                    cb.done("linked", null);
+                })
+                .addOnFailureListener(e -> {
+                    if (e instanceof FirebaseAuthUserCollisionException) cb.done("collision", null);
+                    else cb.done(null, "로그인하지 못했어요. 잠시 뒤 다시 해 주세요.");
+                });
+    }
+
+    void switchToGoogle(Callback<String> cb) {
+        if (pendingGoogle == null) {
+            cb.done(null, "다시 로그인해 주세요.");
+            return;
+        }
+        auth.signInWithCredential(pendingGoogle)
+                .addOnSuccessListener(r -> cb.done("signed_in", null))
+                .addOnFailureListener(e -> cb.done(null, "로그인하지 못했어요."));
+    }
+
+    void signOut() {
+        prefs.edit().remove("kakao_uid").apply();
+        auth.signOut();
+    }
+
+    // ---- 카카오 로그인 (server/ 의 로그인 서버를 거칩니다) ----
+
+    boolean kakaoLinked() {
+        String uid = uid();
+        return uid != null && uid.equals(prefs.getString("kakao_uid", null));
+    }
+
+    String lastLogin() {
+        return prefs.getString("last_login", "");
+    }
+
+    void setLastLogin(String method) {
+        prefs.edit().putString("last_login", method).apply();
+    }
+
+    /**
+     * 카카오 액세스 토큰을 로그인 서버에 보내 Firebase 커스텀 토큰을 받아 로그인합니다.
+     * 처음이면 지금 계정에 카카오가 연결되고("ok"), 다른 기기에서 쓰던 카카오 계정이면 그 계정으로 바뀝니다("switched").
+     */
+    void signInKakao(String kakaoAccessToken, Callback<String> cb) {
+        FirebaseUser u = auth.getCurrentUser();
+        com.google.android.gms.tasks.Task<String> idToken = u == null
+                ? com.google.android.gms.tasks.Tasks.forResult("")
+                : u.getIdToken(false).continueWith(t -> t.isSuccessful() && t.getResult() != null
+                        ? t.getResult().getToken() : "");
+        android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+        idToken.addOnCompleteListener(t -> new Thread(() -> {
+            String error = null;
+            JSONObject reply = null;
+            try {
+                JSONObject body = new JSONObject();
+                body.put("accessToken", kakaoAccessToken);
+                body.put("idToken", t.isSuccessful() && t.getResult() != null ? t.getResult() : "");
+                reply = postJson(app.getString(R.string.auth_server_url) + "/auth/kakao", body);
+            } catch (Exception e) {
+                error = "카카오 로그인 서버에 연결하지 못했어요. 잠시 뒤 다시 해 주세요.";
+            }
+            JSONObject r = reply;
+            String err = error;
+            main.post(() -> {
+                if (err != null || r == null || r.optString("customToken").isEmpty()) {
+                    cb.done(null, err != null ? err : "카카오 계정을 확인하지 못했어요.");
+                    return;
+                }
+                auth.signInWithCustomToken(r.optString("customToken"))
+                        .addOnSuccessListener(x -> {
+                            prefs.edit().putString("kakao_uid", uid()).apply();
+                            setLastLogin("kakao");
+                            notifyListeners();
+                            cb.done(r.optBoolean("switched") ? "switched" : "ok", null);
+                        })
+                        .addOnFailureListener(e -> cb.done(null, "로그인하지 못했어요."));
+            });
+        }).start());
+    }
+
+    private static JSONObject postJson(String url, JSONObject body) throws Exception {
+        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+        // 무료 서버가 잠들어 있으면 깨어나는 데 30초 넘게 걸릴 수 있습니다.
+        c.setConnectTimeout(70_000);
+        c.setReadTimeout(70_000);
+        c.setRequestMethod("POST");
+        c.setDoOutput(true);
+        c.setRequestProperty("content-type", "application/json");
+        try (java.io.OutputStream out = c.getOutputStream()) {
+            out.write(body.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        }
+        int code = c.getResponseCode();
+        java.io.InputStream in = code < 400 ? c.getInputStream() : c.getErrorStream();
+        StringBuilder s = new StringBuilder();
+        if (in != null) {
+            try (java.io.BufferedReader r = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(in, java.nio.charset.StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = r.readLine()) != null) s.append(line);
+            }
+        }
+        c.disconnect();
+        if (code >= 400) throw new java.io.IOException("HTTP " + code);
+        return new JSONObject(s.toString());
+    }
+
+    // ---- 이메일 계정 (자체 가입) ----
+
+    /** 이메일 계정 주소. 이메일로 가입하지 않았으면 null */
+    String accountEmail() {
+        FirebaseUser u = auth.getCurrentUser();
+        if (u == null) return null;
+        for (UserInfo info : u.getProviderData()) {
+            if (EmailAuthProvider.PROVIDER_ID.equals(info.getProviderId())) return u.getEmail();
+        }
+        return null;
+    }
+
+    boolean emailVerified() {
+        FirebaseUser u = auth.getCurrentUser();
+        return u != null && u.isEmailVerified();
+    }
+
+    /** 지금 계정에 이메일과 비밀번호를 연결해 가입하고 인증 메일을 보냅니다. 글과 대화는 그대로 남습니다. */
+    void signUpEmail(String email, String password, Callback<String> cb) {
+        auth.setLanguageCode("ko");
+        FirebaseUser u = auth.getCurrentUser();
+        com.google.android.gms.tasks.Task<AuthResult> task = u != null
+                ? u.linkWithCredential(EmailAuthProvider.getCredential(email, password))
+                : auth.createUserWithEmailAndPassword(email, password);
+        task.addOnSuccessListener(r -> {
+            FirebaseUser user = r.getUser();
+            if (user != null) user.sendEmailVerification();
+            notifyListeners();
+            cb.done("sent", null);
+        }).addOnFailureListener(e -> cb.done(null, authError(e)));
+    }
+
+    /**
+     * 다른 기기에서 가입한 이메일 계정으로 로그인합니다. 인증을 마치지 않은 계정이면
+     * 인증 메일을 다시 보내고 로그인하지 않습니다("unverified").
+     */
+    void signInEmail(String email, String password, Callback<String> cb) {
+        auth.setLanguageCode("ko");
+        auth.signInWithEmailAndPassword(email, password).addOnSuccessListener(r -> {
+            FirebaseUser user = r.getUser();
+            if (user != null && !user.isEmailVerified()) {
+                user.sendEmailVerification();
+                auth.signOut();
+                cb.done("unverified", null);
+            } else {
+                cb.done("ok", null);
+            }
+        }).addOnFailureListener(e -> cb.done(null, authError(e)));
+    }
+
+    void resendVerification(Callback<String> cb) {
+        FirebaseUser u = auth.getCurrentUser();
+        if (u == null) return;
+        auth.setLanguageCode("ko");
+        u.sendEmailVerification()
+                .addOnSuccessListener(x -> cb.done("sent", null))
+                .addOnFailureListener(e -> cb.done(null, authError(e)));
+    }
+
+    /** 메일의 인증 링크를 눌렀는지 서버에서 다시 확인합니다. */
+    void checkVerified(Callback<Boolean> cb) {
+        FirebaseUser u = auth.getCurrentUser();
+        if (u == null) return;
+        u.reload().addOnCompleteListener(t -> {
+            FirebaseUser fresh = auth.getCurrentUser();
+            boolean ok = fresh != null && fresh.isEmailVerified();
+            if (ok) fresh.getIdToken(true);
+            notifyListeners();
+            cb.done(ok, t.isSuccessful() ? null : "인터넷 연결을 확인해 주세요.");
+        });
+    }
+
+    void changePassword(String current, String next, Callback<String> cb) {
+        FirebaseUser u = auth.getCurrentUser();
+        String email = accountEmail();
+        if (u == null || email == null) return;
+        u.reauthenticate(EmailAuthProvider.getCredential(email, current))
+                .addOnSuccessListener(x -> u.updatePassword(next)
+                        .addOnSuccessListener(y -> cb.done("ok", null))
+                        .addOnFailureListener(e -> cb.done(null, authError(e))))
+                .addOnFailureListener(e -> cb.done(null, e instanceof FirebaseTooManyRequestsException
+                        ? authError(e) : "지금 비밀번호가 맞지 않아요."));
+    }
+
+    /** 가입 여부를 알려 주지 않도록, 결과와 상관없이 같은 안내를 보여 줍니다. */
+    void sendPasswordReset(String email, Callback<String> cb) {
+        auth.setLanguageCode("ko");
+        auth.sendPasswordResetEmail(email).addOnCompleteListener(t -> {
+            Exception e = t.getException();
+            if (e instanceof FirebaseNetworkException || e instanceof FirebaseTooManyRequestsException) {
+                cb.done(null, authError(e));
+            } else {
+                cb.done("sent", null);
+            }
+        });
+    }
+
+    static String authError(Exception e) {
+        if (e instanceof FirebaseAuthUserCollisionException) return "이미 가입된 이메일이에요. '이메일로 로그인'을 눌러 주세요.";
+        if (e instanceof FirebaseAuthWeakPasswordException) return "비밀번호가 너무 쉬워요. 8자 이상, 영문과 숫자를 섞어 주세요.";
+        if (e instanceof FirebaseAuthInvalidCredentialsException || e instanceof FirebaseAuthInvalidUserException) {
+            return "이메일이나 비밀번호가 맞지 않아요.";
+        }
+        if (e instanceof FirebaseTooManyRequestsException) return "너무 여러 번 시도했어요. 잠시 뒤 다시 해 주세요.";
+        if (e instanceof FirebaseNetworkException) return "인터넷 연결을 확인해 주세요.";
+        if (e instanceof FirebaseAuthRecentLoginRequiredException) return "보안을 위해 다시 로그인한 뒤 해 주세요.";
+        return "처리하지 못했어요. 잠시 뒤 다시 해 주세요.";
     }
 
     // ---- 계정 ----
@@ -152,7 +435,10 @@ final class Repo {
                 .limit(ITEM_LIMIT)
                 .addSnapshotListener((snap, e) -> {
                     if (e != null || snap == null) {
-                        problem = "목록을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.";
+                        // 오류가 나면 구독이 끊기므로 다음 start()에서 다시 엽니다.
+                        if (itemsReg != null) itemsReg.remove();
+                        itemsReg = null;
+                        if (uid() != null) problem = "목록을 불러오지 못했어요. 인터넷 연결을 확인해 주세요.";
                         notifyListeners();
                         return;
                     }
@@ -308,10 +594,12 @@ final class Repo {
 
     private void listenChats() {
         String me = uid();
+        if (me == null) return;
+        listenedUid = me;
         chatsReg = db.collection("chats")
                 .whereArrayContains("members", me)
                 .addSnapshotListener((snap, e) -> {
-                    if (e != null || snap == null) return;
+                    if (e != null || snap == null || !me.equals(uid())) return;
                     List<Chat> list = new ArrayList<>();
                     for (DocumentSnapshot d : snap.getDocuments()) {
                         Chat c = Chat.from(d);
@@ -382,8 +670,10 @@ final class Repo {
                 m.put("guestReadAt", FieldValue.serverTimestamp());
                 m.put("blockedBy", "");
                 m.put("leftBy", new ArrayList<String>());
-                ref.set(m).addOnFailureListener(e -> fail("대화방을 만들지 못했어요."));
-                cb.done(id, null);
+                // 서버에 대화방이 생긴 뒤에 열어야 메시지 목록을 볼 권한이 생깁니다.
+                ref.set(m)
+                        .addOnSuccessListener(x -> cb.done(id, null))
+                        .addOnFailureListener(e -> cb.done(null, "대화방을 만들지 못했어요. 인터넷 연결을 확인해 주세요."));
             }).addOnFailureListener(e -> cb.done(null, "인터넷 연결을 확인해 주세요."));
         });
     }

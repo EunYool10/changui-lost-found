@@ -1,0 +1,13 @@
+{
+  "name": "changui-lostfound-auth",
+  "private": true,
+  "type": "module",
+  "description": "창의경영고 분실물 센터 카카오 로그인 서버",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node index.mjs"
+  },
+  "dependencies": {
+    "firebase-admin": "13.10.0"
+  }
+}
