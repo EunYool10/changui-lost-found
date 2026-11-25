@@ -31,7 +31,7 @@
     main.textContent = 'Android 앱 받기';
     main.href = 'apk/changui-lostfound-2.0.apk';
     main.setAttribute('download', '');
-    note.textContent = '무료 · Android 6.0 이상 · 약 1.6MB';
+    note.textContent = '무료 · Android 6.0 이상 · 약 2.9MB';
   } else if (os === 'windows' || os === 'mac') {
     main.textContent = (os === 'mac' ? 'Mac' : 'Windows') + '에 설치하기';
     main.href = '#install';

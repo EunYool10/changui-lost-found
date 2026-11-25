@@ -112,15 +112,22 @@ public class ChatActivity extends Activity implements Repo.Listener {
         chatReg = repo.chatRef(chatId).addSnapshotListener((d, e) -> {
             if (d == null || !d.exists()) return;
             chat = Chat.from(d);
+            // 대화방이 서버에 있는 것을 확인한 뒤에 메시지를 구독합니다 (권한 확인에 대화방이 필요해요).
+            if (messagesReg == null) listenMessages();
             render();
             markRead();
         });
+    }
+
+    private void listenMessages() {
         messagesReg = repo.chatRef(chatId).collection("messages")
                 .orderBy("at", Query.Direction.ASCENDING)
                 .limitToLast(300)
                 .addSnapshotListener((snap, e) -> {
                     if (snap == null) {
-                        if (e != null) Ui.toast(this, "메시지를 불러오지 못했어요.");
+                        // 구독이 끊기면 다음 대화방 변경 때 다시 엽니다.
+                        if (messagesReg != null) messagesReg.remove();
+                        messagesReg = null;
                         return;
                     }
                     messages.clear();

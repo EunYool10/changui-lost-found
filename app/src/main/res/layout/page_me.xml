@@ -50,6 +50,42 @@
                 <ImageView style="@style/Chevron" />
             </LinearLayout>
 
+            <View style="@style/Divider.Inset" />
+
+            <LinearLayout
+                android:id="@+id/row_account"
+                style="@style/Row"
+                android:clickable="true"
+                android:focusable="true">
+
+                <TextView
+                    style="@style/Text.Row"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="계정" />
+
+                <TextView
+                    android:id="@+id/account_value"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:ellipsize="middle"
+                    android:gravity="end"
+                    android:maxLines="1"
+                    android:textColor="@color/text2"
+                    android:textSize="15sp" />
+
+                <ImageView style="@style/Chevron" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/account_actions"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
             <TextView
                 android:id="@+id/account_note"
                 style="@style/Text.Guide"

@@ -6,6 +6,10 @@ plugins {
 // 없으면 디버그 키로 서명해서 assembleRelease 결과물도 바로 설치해 볼 수 있습니다.
 val releaseKeystore: String? = System.getenv("KEYSTORE_PATH")
 
+// 카카오 네이티브 앱 키와 카카오 로그인 서버 주소는 gradle.properties에서 받습니다. 비어 있으면 카카오 버튼은 준비 중으로 보입니다.
+val kakaoNativeAppKey: String = (findProperty("kakaoNativeAppKey") as String?)?.trim() ?: ""
+val authServerUrl: String = (findProperty("authServerUrl") as String?)?.trim() ?: ""
+
 android {
     namespace = "kr.hs.changui.lostfound"
     compileSdk { version = release(36) { minorApiLevel = 1 } }
@@ -16,6 +20,13 @@ android {
         targetSdk = 36
         versionCode = 2
         versionName = "2.0"
+        manifestPlaceholders["kakaoScheme"] = if (kakaoNativeAppKey.isEmpty()) "kakaonotset" else "kakao$kakaoNativeAppKey"
+        resValue("string", "kakao_native_app_key", kakaoNativeAppKey)
+        resValue("string", "auth_server_url", authServerUrl)
+    }
+
+    buildFeatures {
+        resValues = true
     }
 
     signingConfigs {
@@ -33,7 +44,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig =
                 if (releaseKeystore != null) signingConfigs.getByName("release")
                 else signingConfigs.getByName("debug")
@@ -50,4 +61,10 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:34.15.0"))
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-firestore")
+    // 선택형 Google 로그인 (Credential Manager)
+    implementation("androidx.credentials:credentials:1.5.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+    // 카카오 로그인
+    implementation("com.kakao.sdk:v2-user:2.25.1")
 }
