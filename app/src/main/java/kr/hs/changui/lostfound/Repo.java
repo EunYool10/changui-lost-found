@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.widget.Toast;
 
 import com.google.firebase.FirebaseNetworkException;
+import com.google.firebase.Timestamp;
 import com.google.firebase.FirebaseTooManyRequestsException;
 import com.google.firebase.auth.AuthCredential;
 import com.google.firebase.auth.AuthResult;
@@ -22,8 +23,11 @@ import com.google.firebase.firestore.DocumentReference;
 import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.FieldValue;
 import com.google.firebase.firestore.FirebaseFirestore;
+import com.google.firebase.firestore.FirebaseFirestoreException;
 import com.google.firebase.firestore.ListenerRegistration;
 import com.google.firebase.firestore.Query;
+import com.google.firebase.firestore.SetOptions;
+import com.google.firebase.firestore.Transaction;
 import com.google.firebase.firestore.WriteBatch;
 
 import org.json.JSONArray;
@@ -74,6 +78,9 @@ final class Repo {
     private ListenerRegistration itemsReg;
     private ListenerRegistration chatsReg;
     private ListenerRegistration banReg;
+    private ListenerRegistration limitsReg;
+    /** 도배 방지용 내 사용 기록 (limits/{uid}) */
+    private Map<String, Object> limits = new HashMap<>();
     /** 운영자가 이용을 제한했으면 그 사유, 아니면 빈 문자열 */
     private String banned = "";
     private String listenedUid;
@@ -529,28 +536,46 @@ final class Repo {
      * 서버가 거절하면 알려 줍니다.
      * @param photo null이면 사진 그대로, ""이면 사진 삭제, 그 밖에는 새 사진(base64)
      */
-    void saveItem(Report r, boolean isNew, String photo) {
+    /** 글 저장. 도배 방지 한도를 넘거나 사진 한도를 다 쓰면 cb에 안내 문구를 넘깁니다. */
+    void saveItem(Report r, boolean isNew, String photo, Callback<Boolean> cb) {
         whenSignedIn(() -> {
+            boolean upload = photo != null && !photo.isEmpty();
+            List<String> kinds = new ArrayList<>();
+            if (isNew) kinds.add("item");
+            if (upload) kinds.add("pic");
+            Map<String, Object> lim;
+            try {
+                lim = kinds.isEmpty() ? null : limitUpdate(kinds.toArray(new String[0]));
+            } catch (LimitException e) {
+                cb.done(false, e.getMessage());
+                return;
+            }
             DocumentReference ref = db.collection("items").document(r.id);
             Map<String, Object> m = r.toMap();
             m.put("updatedAt", FieldValue.serverTimestamp());
-            WriteBatch batch = db.batch();
             if (isNew) {
                 m.put("ownerUid", uid());
                 m.put("createdAt", FieldValue.serverTimestamp());
-                batch.set(ref, m);
-            } else {
-                batch.update(ref, m);
             }
             DocumentReference photoRef = ref.collection("photo").document("main");
-            if (photo != null && photo.isEmpty()) {
-                batch.delete(photoRef);
-            } else if (photo != null) {
+            if (upload) {
+                // 사진은 서비스 전체 사진 수를 확인해야 해서 트랜잭션으로 씁니다.
                 Map<String, Object> p = new HashMap<>();
                 p.put("data", photo);
-                batch.set(photoRef, p);
+                commitWithPhoto(lim, tx -> {
+                    if (isNew) tx.set(ref, m);
+                    else tx.update(ref, m);
+                    tx.set(photoRef, p);
+                }, cb);
+                return;
             }
+            WriteBatch batch = db.batch();
+            if (isNew) batch.set(ref, m);
+            else batch.update(ref, m);
+            if (photo != null) batch.delete(photoRef);
+            if (lim != null) batch.set(limitsRef(), lim, SetOptions.merge());
             batch.commit().addOnFailureListener(e -> fail("저장하지 못했어요. 다시 시도해 주세요."));
+            cb.done(true, null);
         });
     }
 
@@ -706,15 +731,34 @@ final class Repo {
                 m.put("guestReadAt", FieldValue.serverTimestamp());
                 m.put("blockedBy", "");
                 m.put("leftBy", new ArrayList<String>());
+                Map<String, Object> lim;
+                try {
+                    lim = limitUpdate("chat");
+                } catch (LimitException ex) {
+                    cb.done(null, ex.getMessage());
+                    return;
+                }
                 // 서버에 대화방이 생긴 뒤에 열어야 메시지 목록을 볼 권한이 생깁니다.
-                ref.set(m)
+                WriteBatch batch = db.batch();
+                batch.set(ref, m);
+                batch.set(limitsRef(), lim, SetOptions.merge());
+                batch.commit()
                         .addOnSuccessListener(x -> cb.done(id, null))
                         .addOnFailureListener(e -> cb.done(null, "대화방을 만들지 못했어요. 인터넷 연결을 확인해 주세요."));
             }).addOnFailureListener(e -> cb.done(null, "인터넷 연결을 확인해 주세요."));
         });
     }
 
-    void send(Chat chat, String type, String text, String image) {
+    /** 메시지를 보냅니다. 도배 방지 한도에 걸리면 알리고 false를 돌려줍니다. */
+    boolean send(Chat chat, String type, String text, String image) {
+        boolean photo = Message.IMAGE.equals(type);
+        Map<String, Object> lim;
+        try {
+            lim = photo ? limitUpdate("msg", "pic") : limitUpdate("msg");
+        } catch (LimitException e) {
+            fail(e.getMessage());
+            return false;
+        }
         String me = uid();
         DocumentReference ref = chatRef(chat.id);
         Map<String, Object> msg = new HashMap<>();
@@ -733,10 +777,22 @@ final class Repo {
         update.put("lastSender", me);
         update.put("lastAt", FieldValue.serverTimestamp());
         update.put(chat.myReadField(me), FieldValue.serverTimestamp());
+        DocumentReference msgRef = ref.collection("messages").document();
+        if (photo) {
+            commitWithPhoto(lim, tx -> {
+                tx.set(msgRef, msg);
+                tx.update(ref, update);
+            }, (ok, err) -> {
+                if (!Boolean.TRUE.equals(ok)) fail(err != null ? err : "사진을 보내지 못했어요.");
+            });
+            return true;
+        }
         WriteBatch batch = db.batch();
-        batch.set(ref.collection("messages").document(), msg);
+        batch.set(msgRef, msg);
         batch.update(ref, update);
+        batch.set(limitsRef(), lim, SetOptions.merge());
         batch.commit().addOnFailureListener(e -> fail("메시지를 보내지 못했어요."));
+        return true;
     }
 
     void markRead(Chat chat) {
@@ -764,6 +820,11 @@ final class Repo {
 
     private void listenBan(String me) {
         stopBan();
+        limitsReg = db.collection("limits").document(me).addSnapshotListener((d, e) -> {
+            if (e != null || d == null || !me.equals(uid())) return;
+            Map<String, Object> m = d.exists() ? d.getData(DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) : null;
+            limits = m == null ? new HashMap<>() : m;
+        });
         banReg = db.collection("bans").document(me).addSnapshotListener((d, e) -> {
             if (e != null || d == null || !me.equals(uid())) return;
             String reason = d.exists() ? d.getString("reason") : null;
@@ -778,6 +839,9 @@ final class Repo {
         if (banReg != null) banReg.remove();
         banReg = null;
         banned = "";
+        if (limitsReg != null) limitsReg.remove();
+        limitsReg = null;
+        limits = new HashMap<>();
     }
 
     /** 이용 제한 사유. 제한되지 않았으면 빈 문자열 */
@@ -808,7 +872,14 @@ final class Repo {
     }
 
     /** 신고는 관리자 페이지에서 처리합니다. 대화 신고면 관리자 페이지에 '신고됨'으로 보이게 표시도 남깁니다. */
-    void report(String targetUid, String itemId, String chatId, String reason, String detail) {
+    boolean report(String targetUid, String itemId, String chatId, String reason, String detail) {
+        Map<String, Object> lim;
+        try {
+            lim = limitUpdate("rep");
+        } catch (LimitException e) {
+            fail(e.getMessage());
+            return false;
+        }
         Map<String, Object> m = new HashMap<>();
         m.put("reporterUid", uid());
         m.put("targetUid", targetUid);
@@ -817,13 +888,103 @@ final class Repo {
         m.put("reason", reason);
         m.put("detail", detail);
         m.put("at", FieldValue.serverTimestamp());
-        db.collection("abuseReports").add(m).addOnFailureListener(e -> fail("신고를 보내지 못했어요."));
+        WriteBatch batch = db.batch();
+        batch.set(db.collection("abuseReports").document(), m);
+        batch.set(limitsRef(), lim, SetOptions.merge());
+        batch.commit().addOnFailureListener(e -> fail("신고를 보내지 못했어요."));
         if (chatId != null && !chatId.isEmpty()) {
             Map<String, Object> mark = new HashMap<>();
             mark.put("at", FieldValue.serverTimestamp());
             // 이미 표시된 대화면 서버가 거절하지만 괜찮습니다.
             db.collection("reportedChats").document(chatId).set(mark);
         }
+        return true;
+    }
+
+    // ---- 도배 방지: 계정별 사용 기록 (서버 규칙과 같은 값) ----
+
+    static final class LimitException extends Exception {
+        LimitException(String message) {
+            super(message);
+        }
+    }
+
+    interface TxWrites {
+        void write(Transaction tx);
+    }
+
+    private static final long DAY_MS = 86_400_000L;
+    /** 휴대폰 시계가 조금 틀려도 되게 두는 여유 */
+    private static final long CLOCK_SKEW = 120_000L;
+    private static final int PHOTO_CAP = 200;
+    static final String PHOTO_CAP_MSG = "오늘은 학교 전체 사진 한도를 다 썼어요. 사진 없이 올리거나 내일 다시 올려 주세요.";
+    /** 종류별 {간격 ms, 하루 횟수, 간격 안내, 횟수 안내} */
+    private static final Map<String, Object[]> LIMITS = new HashMap<>();
+    static {
+        LIMITS.put("item", new Object[] {30_000L, 10, "글은 30초에 한 번 올릴 수 있어요. 잠시 뒤 다시 올려 주세요.", "글은 하루에 10개까지 올릴 수 있어요."});
+        LIMITS.put("chat", new Object[] {5_000L, 30, "잠시 뒤 다시 눌러 주세요.", "새 대화는 하루에 30개까지 시작할 수 있어요."});
+        LIMITS.put("msg", new Object[] {0L, 500, "", "메시지는 하루에 500개까지 보낼 수 있어요."});
+        LIMITS.put("pic", new Object[] {10_000L, 30, "사진은 10초에 한 장씩 올릴 수 있어요.", "사진은 하루에 30장까지 올릴 수 있어요."});
+        LIMITS.put("rep", new Object[] {10_000L, 20, "신고는 10초에 한 번 할 수 있어요.", "신고는 하루에 20번까지 할 수 있어요."});
+    }
+
+    private static long ms(Object v) {
+        return v instanceof Timestamp ? ((Timestamp) v).toDate().getTime() : 0L;
+    }
+
+    private DocumentReference limitsRef() {
+        return db.collection("limits").document(uid());
+    }
+
+    /** kinds 기록을 1씩 올리는 값. 간격이나 하루 횟수를 넘으면 LimitException */
+    Map<String, Object> limitUpdate(String... kinds) throws LimitException {
+        long now = System.currentTimeMillis();
+        Map<String, Object> data = new HashMap<>();
+        for (String k : kinds) {
+            Object[] c = LIMITS.get(k);
+            long gap = (Long) c[0];
+            int cap = (Integer) c[1];
+            long at = ms(limits.get(k + "At"));
+            long win = ms(limits.get(k + "Win"));
+            Object nv = limits.get(k + "N");
+            long n = nv instanceof Number ? ((Number) nv).longValue() : 0;
+            if (at > 0 && gap > 0 && now < at + gap) throw new LimitException((String) c[2]);
+            data.put(k + "At", FieldValue.serverTimestamp());
+            if (win == 0 || now > win + DAY_MS + CLOCK_SKEW) {
+                data.put(k + "Win", FieldValue.serverTimestamp());
+                data.put(k + "N", 1);
+            } else if (n >= cap) {
+                throw new LimitException((String) c[3]);
+            } else {
+                data.put(k + "N", FieldValue.increment(1));
+            }
+        }
+        return data;
+    }
+
+    /** 사진을 올리는 쓰기: 서비스 전체 사진 수를 확인해 1 올리고, 내 기록과 나머지를 함께 씁니다. */
+    private void commitWithPhoto(Map<String, Object> lim, TxWrites writes, Callback<Boolean> cb) {
+        DocumentReference stats = db.collection("stats").document("photos");
+        db.runTransaction((Transaction.Function<Void>) tx -> {
+            DocumentSnapshot s = tx.get(stats);
+            long win = s.exists() ? ms(s.getTimestamp("win")) : 0;
+            Object nv = s.exists() ? s.get("n") : null;
+            long n = nv instanceof Number ? ((Number) nv).longValue() : 0;
+            if (win == 0 || System.currentTimeMillis() > win + DAY_MS + CLOCK_SKEW) {
+                Map<String, Object> fresh = new HashMap<>();
+                fresh.put("win", FieldValue.serverTimestamp());
+                fresh.put("n", 1);
+                tx.set(stats, fresh);
+            } else if (n >= PHOTO_CAP) {
+                throw new FirebaseFirestoreException(PHOTO_CAP_MSG, FirebaseFirestoreException.Code.OUT_OF_RANGE);
+            } else {
+                tx.update(stats, "n", n + 1);
+            }
+            tx.set(limitsRef(), lim, SetOptions.merge());
+            writes.write(tx);
+            return null;
+        }).addOnSuccessListener(x -> cb.done(true, null))
+                .addOnFailureListener(e -> cb.done(false, PHOTO_CAP_MSG.equals(e.getMessage()) ? PHOTO_CAP_MSG : null));
     }
 
     private void fail(String message) {
@@ -858,14 +1019,31 @@ final class Repo {
         return list;
     }
 
+    /** 1.0 신고를 올립니다. 도배 방지 간격 때문에 한 번에 하나씩 올리고, 남은 것은 다음에 다시 물어봅니다. */
     void uploadLegacy(List<Report> list) {
-        for (Report r : list) {
-            r.id = newItemId();
-            r.ownerName = nickname();
-            if (r.category.isEmpty()) r.category = "기타";
-            saveItem(r, true, null);
+        if (list.isEmpty()) {
+            clearLegacy();
+            return;
         }
-        clearLegacy();
+        Report r = list.get(0);
+        r.id = newItemId();
+        r.ownerName = nickname();
+        if (r.category.isEmpty()) r.category = "기타";
+        saveItem(r, true, null, (ok, err) -> {
+            if (!Boolean.TRUE.equals(ok)) {
+                if (err != null) fail(err);
+                return;
+            }
+            SharedPreferences p = app.getSharedPreferences(V1_PREFS, Context.MODE_PRIVATE);
+            try {
+                JSONArray a = new JSONArray(p.getString(V1_KEY, "[]"));
+                a.remove(0);
+                if (a.length() == 0) p.edit().remove(V1_KEY).apply();
+                else p.edit().putString(V1_KEY, a.toString()).apply();
+            } catch (JSONException e) {
+                clearLegacy();
+            }
+        });
     }
 
     void clearLegacy() {

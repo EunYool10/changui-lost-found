@@ -246,7 +246,7 @@ public class ChatActivity extends Activity implements Repo.Listener {
     private void sendText() {
         String text = input.getText().toString().trim();
         if (text.isEmpty() || !canSend()) return;
-        repo.send(chat, Message.TEXT, text, "");
+        if (!repo.send(chat, Message.TEXT, text, "")) return;
         input.setText("");
         list.post(() -> list.setSelection(list.getCount() - 1));
     }
@@ -521,7 +521,7 @@ public class ChatActivity extends Activity implements Repo.Listener {
         if (chat == null) return;
         closeDrawer();
         askReport(this, reason -> {
-            repo.report(chat.otherUid(me), chat.itemId, chat.id, reason, "");
+            if (!repo.report(chat.otherUid(me), chat.itemId, chat.id, reason, "")) return;
             if (me.equals(chat.blockedBy) || !chat.blockedBy.isEmpty()) {
                 Ui.toast(this, "신고했어요. 운영자가 확인할게요.");
                 return;
