@@ -80,6 +80,9 @@ public class ChatActivity extends Activity implements Repo.Listener {
         Ui.fitSystemBars(findViewById(R.id.frame), findViewById(R.id.input_area));
 
         list = findViewById(R.id.messages);
+        // 맨 위 안내: 운영자가 대화를 볼 수 있다는 것을 알립니다.
+        TextView privacy = (TextView) getLayoutInflater().inflate(R.layout.item_chat_notice, list, false);
+        list.addHeaderView(privacy, null, false);
         list.setAdapter(adapter);
         input = findViewById(R.id.input);
         drawer = findViewById(R.id.drawer);
@@ -245,7 +248,7 @@ public class ChatActivity extends Activity implements Repo.Listener {
         if (text.isEmpty() || !canSend()) return;
         repo.send(chat, Message.TEXT, text, "");
         input.setText("");
-        list.post(() -> list.setSelection(adapter.getCount() - 1));
+        list.post(() -> list.setSelection(list.getCount() - 1));
     }
 
     private void choosePhoto() {

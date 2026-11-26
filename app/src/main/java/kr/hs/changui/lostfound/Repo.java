@@ -786,7 +786,7 @@ final class Repo {
         return false;
     }
 
-    /** 신고는 관리자 페이지에서 처리합니다. 대화 신고면 운영자가 그 대화를 열어 볼 수 있게 표시도 남깁니다. */
+    /** 신고는 관리자 페이지에서 처리합니다. 대화 신고면 관리자 페이지에 '신고됨'으로 보이게 표시도 남깁니다. */
     void report(String targetUid, String itemId, String chatId, String reason, String detail) {
         Map<String, Object> m = new HashMap<>();
         m.put("reporterUid", uid());
