@@ -157,6 +157,7 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time;
 
       allow update: if isOwner(resource.data.ownerUid)
+        && notBanned()
         && isValidItem(request.resource.data)
         && (request.resource.data.ownerName == resource.data.ownerName || nameAllowed(request.resource.data.ownerName))
         && areImmutableFieldsUnchanged(['ownerUid', 'kind', 'createdAt']);
@@ -168,6 +169,7 @@ service cloud.firestore {
 
         // 물건 글과 같은 배치로 쓰므로, 쓰기가 끝난 뒤의 글 주인을 봅니다.
         allow create, update: if isAuthenticated()
+          && notBanned()
           && photoId == 'main'
           && request.resource.data.keys().hasOnly(['data'])
           && str(request.resource.data.data, 1, 700000)
@@ -216,7 +218,7 @@ service cloud.firestore {
         // 미리보기는 메시지를 보낸 본인이, 차단·나가기가 없는 대화에서만
         && (!changed.hasAny(['lastText', 'lastSender', 'lastAt'])
             || (d.lastSender == uid && d.lastAt == request.time
-                && o.blockedBy == '' && o.leftBy.size() == 0))
+                && o.blockedBy == '' && o.leftBy.size() == 0 && notBanned()))
         // 읽음 표시는 자기 것만
         && (!changed.hasAny(['ownerReadAt']) || (uid == o.ownerUid && d.ownerReadAt == request.time))
         && (!changed.hasAny(['guestReadAt']) || (uid == o.guestUid && d.guestReadAt == request.time))
@@ -288,7 +290,8 @@ service cloud.firestore {
             && (d.type == 'image'
                 ? (d.image.size() > 0 && d.text == '')
                 : (d.image == '' && d.text.size() > 0))
-            && (d.type != 'notice' || d.text.size() <= 100)
+            // 안내 메시지는 앱이 보내는 문구만 (운영자 공지처럼 보이는 가짜 안내를 막음)
+            && (d.type != 'notice' || d.text in ['주인이 물건을 찾았다고 표시했어요.', '주운 사람이 물건을 돌려줬다고 표시했어요.'])
             && d.at == request.time;
         }
 
