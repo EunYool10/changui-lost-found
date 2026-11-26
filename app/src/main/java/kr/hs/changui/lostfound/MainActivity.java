@@ -368,11 +368,26 @@ public class MainActivity extends Activity implements Repo.Listener {
             }
         });
         mePage.findViewById(R.id.row_homepage).setOnClickListener(v -> Ui.openUrl(this, Ui.HOMEPAGE));
+        mePage.findViewById(R.id.row_admin).setOnClickListener(v -> Ui.openUrl(this, Repo.ADMIN_URL));
         ((TextView) mePage.findViewById(R.id.version_value)).setText(versionName());
     }
 
     private void renderMe() {
         ((TextView) mePage.findViewById(R.id.nickname_value)).setText(repo.nickname());
+        // 이용 제한 안내와 관리자 메뉴
+        TextView ban = mePage.findViewById(R.id.ban_note);
+        String reason = repo.bannedReason();
+        ban.setVisibility(reason.isEmpty() ? View.GONE : View.VISIBLE);
+        if (!reason.isEmpty()) {
+            android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder("이용이 제한된 계정이에요");
+            b.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, b.length(), 0);
+            b.setSpan(new android.text.style.ForegroundColorSpan(getColor(R.color.danger)), 0, b.length(), 0);
+            b.append('\n').append("글을 올리거나 채팅할 수 없어요. 사유: ").append(reason);
+            ban.setText(b);
+        }
+        boolean admin = repo.isAdmin();
+        mePage.findViewById(R.id.row_admin).setVisibility(admin ? View.VISIBLE : View.GONE);
+        mePage.findViewById(R.id.divider_admin).setVisibility(admin ? View.VISIBLE : View.GONE);
         String google = repo.googleEmail();
         String email = repo.accountEmail();
         renderAccountActions(email, google);

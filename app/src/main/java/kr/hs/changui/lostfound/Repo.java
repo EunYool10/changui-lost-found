@@ -73,6 +73,9 @@ final class Repo {
     private boolean itemsLoaded;
     private ListenerRegistration itemsReg;
     private ListenerRegistration chatsReg;
+    private ListenerRegistration banReg;
+    /** 운영자가 이용을 제한했으면 그 사유, 아니면 빈 문자열 */
+    private String banned = "";
     private String listenedUid;
     private String problem;
 
@@ -95,6 +98,7 @@ final class Repo {
         if (uid == null) {
             if (chatsReg != null) chatsReg.remove();
             chatsReg = null;
+            stopBan();
             listenedUid = null;
             chats = new ArrayList<>();
             notifyListeners();
@@ -596,6 +600,7 @@ final class Repo {
         String me = uid();
         if (me == null) return;
         listenedUid = me;
+        listenBan(me);
         chatsReg = db.collection("chats")
                 .whereArrayContains("members", me)
                 .addSnapshotListener((snap, e) -> {
@@ -719,7 +724,59 @@ final class Repo {
                 .addOnFailureListener(e -> fail("나가지 못했어요."));
     }
 
-    /** 신고는 운영자만 Firebase 콘솔에서 볼 수 있습니다. */
+    // ---- 이용 제한, 관리자 ----
+
+    static final String BANNED_TEXT = "운영자가 이 계정의 이용을 제한했어요. 글을 올리거나 채팅할 수 없어요.";
+    /** 관리자 계정(인증된 이메일)의 해시. 실제 권한은 서버 규칙이 확인하고, 앱은 관리자 메뉴를 보일지만 정합니다. */
+    private static final String[] ADMIN_HASHES = {"45f11a86004acc099565e8f3462b54ead74a417eeaeb31146d917a5d6f2c4be6"};
+    static final String ADMIN_URL = "https://eunyool10.github.io/changui-lost-found/app/#/admin";
+
+    private void listenBan(String me) {
+        stopBan();
+        banReg = db.collection("bans").document(me).addSnapshotListener((d, e) -> {
+            if (e != null || d == null || !me.equals(uid())) return;
+            String reason = d.exists() ? d.getString("reason") : null;
+            String next = d.exists() ? (reason == null || reason.isEmpty() ? "운영 정책 위반" : reason) : "";
+            if (next.equals(banned)) return;
+            banned = next;
+            notifyListeners();
+        });
+    }
+
+    private void stopBan() {
+        if (banReg != null) banReg.remove();
+        banReg = null;
+        banned = "";
+    }
+
+    /** 이용 제한 사유. 제한되지 않았으면 빈 문자열 */
+    String bannedReason() {
+        return banned;
+    }
+
+    /** 이용이 제한된 계정이면 알리고 true를 돌려줍니다. */
+    boolean blockedByBan() {
+        if (banned.isEmpty()) return false;
+        fail(BANNED_TEXT);
+        return true;
+    }
+
+    boolean isAdmin() {
+        FirebaseUser u = auth.getCurrentUser();
+        if (u == null || u.isAnonymous() || !u.isEmailVerified() || u.getEmail() == null) return false;
+        try {
+            byte[] h = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(("lostfound:" + u.getEmail().toLowerCase(Locale.ROOT)).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder();
+            for (byte b : h) hex.append(String.format(Locale.ROOT, "%02x", b));
+            for (String a : ADMIN_HASHES) if (a.equals(hex.toString())) return true;
+        } catch (java.security.NoSuchAlgorithmException ignored) {
+            // 모든 Android 기기에 SHA-256이 있습니다.
+        }
+        return false;
+    }
+
+    /** 신고는 관리자 페이지에서 처리합니다. 대화 신고면 운영자가 그 대화를 열어 볼 수 있게 표시도 남깁니다. */
     void report(String targetUid, String itemId, String chatId, String reason, String detail) {
         Map<String, Object> m = new HashMap<>();
         m.put("reporterUid", uid());
@@ -730,6 +787,12 @@ final class Repo {
         m.put("detail", detail);
         m.put("at", FieldValue.serverTimestamp());
         db.collection("abuseReports").add(m).addOnFailureListener(e -> fail("신고를 보내지 못했어요."));
+        if (chatId != null && !chatId.isEmpty()) {
+            Map<String, Object> mark = new HashMap<>();
+            mark.put("at", FieldValue.serverTimestamp());
+            // 이미 표시된 대화면 서버가 거절하지만 괜찮습니다.
+            db.collection("reportedChats").document(chatId).set(mark);
+        }
     }
 
     private void fail(String message) {

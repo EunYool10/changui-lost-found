@@ -11,6 +11,21 @@
         android:orientation="vertical"
         android:paddingBottom="28dp">
 
+        <TextView
+            android:id="@+id/ban_note"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:layout_marginTop="12dp"
+            android:layout_marginEnd="16dp"
+            android:background="@drawable/bg_ban_note"
+            android:lineSpacingMultiplier="1.3"
+            android:lineBreakWordStyle="phrase"
+            android:padding="14dp"
+            android:textColor="@color/text2"
+            android:textSize="14sp"
+            android:visibility="gone" />
+
         <LinearLayout
             android:id="@+id/guide_container"
             android:layout_width="match_parent"
@@ -125,6 +140,28 @@
             style="@style/Section"
             android:paddingTop="1px"
             android:paddingBottom="1px">
+
+            <LinearLayout
+                android:id="@+id/row_admin"
+                style="@style/Row"
+                android:clickable="true"
+                android:focusable="true"
+                android:visibility="gone">
+
+                <TextView
+                    style="@style/Text.Row"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="관리자 페이지" />
+
+                <ImageView style="@style/Chevron" />
+            </LinearLayout>
+
+            <View
+                android:id="@+id/divider_admin"
+                style="@style/Divider.Inset"
+                android:visibility="gone" />
 
             <LinearLayout
                 android:id="@+id/row_homepage"

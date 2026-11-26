@@ -39,8 +39,17 @@ rules_version = '2';
 //   - at: timestamp (서버 시각)
 //   만들기만 가능, 고치거나 지울 수 없음
 //
-// Collection: abuseReports/{id}               신고 (쓰기만, 운영자는 콘솔에서 봄)
+// Collection: abuseReports/{id}               신고 (누구나 쓰기, 관리자만 읽기·처리)
 //   - reporterUid, targetUid, itemId, chatId, reason, detail, at
+//   - status ('open' | 'done'), handledAt, handledBy: 관리자가 처리할 때만 붙음
+//
+// Collection: reportedChats/{chatId}          신고가 들어온 대화 표시 (관리자는 이 대화만 열람)
+//   - at: timestamp
+//
+// Collection: bans/{uid}                      관리자가 이용을 제한한 계정 (글쓰기·채팅 불가)
+//   - reason (1~100), at, by(관리자 uid)
+//
+// 관리자: 인증된 이메일(Google 로그인 또는 인증을 마친 이메일 계정)이 아래 목록에 있는 사용자
 //
 // ===============================================================
 
@@ -81,6 +90,24 @@ service cloud.firestore {
       return /databases/$(database)/documents/chats/$(chatId);
     }
 
+    // ---------- 관리자, 이용 제한 ----------
+
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in ['eunyool100208@gmail.com'];
+    }
+
+    // 관리자가 이용을 제한한 계정은 글을 올리거나 채팅할 수 없습니다.
+    function notBanned() {
+      return !exists(/databases/$(database)/documents/bans/$(request.auth.uid));
+    }
+
+    // 관리자는 신고가 들어온 대화만 볼 수 있습니다.
+    function isReportedChat(chatId) {
+      return exists(/databases/$(database)/documents/reportedChats/$(chatId));
+    }
+
     // ---------- 물건 ----------
 
     function isValidItem(d) {
@@ -109,6 +136,7 @@ service cloud.firestore {
       allow read: if isAuthenticated();
 
       allow create: if isOwner(request.resource.data.ownerUid)
+        && notBanned()
         && isValidItem(request.resource.data)
         && request.resource.data.createdAt == request.time;
 
@@ -116,7 +144,7 @@ service cloud.firestore {
         && isValidItem(request.resource.data)
         && areImmutableFieldsUnchanged(['ownerUid', 'kind', 'createdAt']);
 
-      allow delete: if isOwner(resource.data.ownerUid);
+      allow delete: if isOwner(resource.data.ownerUid) || isAdmin();
 
       match /photo/{photoId} {
         allow read: if isAuthenticated();
@@ -129,9 +157,9 @@ service cloud.firestore {
           && existsAfter(itemPath(itemId))
           && getAfter(itemPath(itemId)).data.ownerUid == request.auth.uid;
 
-        allow delete: if isAuthenticated()
+        allow delete: if isAdmin() || (isAuthenticated()
           && exists(itemPath(itemId))
-          && get(itemPath(itemId)).data.ownerUid == request.auth.uid;
+          && get(itemPath(itemId)).data.ownerUid == request.auth.uid);
       }
     }
 
@@ -188,12 +216,14 @@ service cloud.firestore {
     match /chats/{chatId} {
       // 없는 대화방인지 확인할 수 있게, 없는 문서 읽기는 허용합니다.
       allow get: if isAuthenticated()
-        && (resource == null || request.auth.uid in resource.data.members);
+        && (resource == null || request.auth.uid in resource.data.members
+            || (isAdmin() && isReportedChat(chatId)));
 
       // 앱은 members array-contains 내 uid 로만 목록을 조회합니다.
       allow list: if isAuthenticated() && request.auth.uid in resource.data.members;
 
       allow create: if isAuthenticated()
+        && notBanned()
         && isValidChat(request.resource.data)
         && chatId == request.resource.data.itemId + '_' + request.auth.uid
         && request.resource.data.guestUid == request.auth.uid
@@ -240,9 +270,11 @@ service cloud.firestore {
             && d.at == request.time;
         }
 
-        allow read: if isAuthenticated() && request.auth.uid in chat().members;
+        allow read: if isAuthenticated()
+          && (request.auth.uid in chat().members || (isAdmin() && isReportedChat(chatId)));
 
         allow create: if isAuthenticated()
+          && notBanned()
           && request.auth.uid in chat().members
           && chat().blockedBy == ''
           && chat().leftBy.size() == 0
@@ -269,7 +301,41 @@ service cloud.firestore {
         && str(request.resource.data.detail, 0, 500)
         && request.resource.data.at == request.time;
 
-      allow read, update, delete: if false;
+      allow read, delete: if isAdmin();
+
+      // 관리자는 처리 상태만 바꿀 수 있습니다.
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'handledAt', 'handledBy'])
+        && request.resource.data.status in ['open', 'done']
+        && request.resource.data.handledAt == request.time
+        && request.resource.data.handledBy == request.auth.uid;
+    }
+
+    // ---------- 신고된 대화 ----------
+
+    match /reportedChats/{chatId} {
+      // 대화에 참여한 사람이 신고할 때 함께 남깁니다.
+      allow create: if isAuthenticated()
+        && request.auth.uid in get(chatPath(chatId)).data.members
+        && request.resource.data.keys().hasOnly(['at'])
+        && request.resource.data.at == request.time;
+      allow read, delete: if isAdmin();
+    }
+
+    // ---------- 이용 제한 ----------
+
+    match /bans/{uid} {
+      // 본인은 제한 여부를 확인할 수 있습니다.
+      allow get: if isOwner(uid) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && uid != request.auth.uid
+        && request.resource.data.keys().hasAll(['reason', 'at', 'by'])
+        && request.resource.data.keys().hasOnly(['reason', 'at', 'by'])
+        && str(request.resource.data.reason, 1, 100)
+        && request.resource.data.at == request.time
+        && request.resource.data.by == request.auth.uid;
+      allow delete: if isAdmin();
     }
   }
 }
