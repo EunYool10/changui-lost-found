@@ -270,8 +270,9 @@ public class DetailActivity extends Activity implements Repo.Listener {
                     .show();
         } else {
             ChatActivity.askReport(this, reason -> {
-                repo.report(report.ownerUid, report.id, "", reason, "");
-                Ui.toast(this, "신고했어요. 운영자가 확인할게요.");
+                if (repo.report(report.ownerUid, report.id, "", reason, "")) {
+                    Ui.toast(this, "신고했어요. 운영자가 확인할게요.");
+                }
             });
         }
     }

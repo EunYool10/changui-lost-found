@@ -114,6 +114,7 @@ public class MainActivity extends Activity implements Repo.Listener {
         selectTab(tab);
         // 처음 설치해 열었으면 로그인 창을 한 번 보여 줍니다. 로그인 없이 시작해도 됩니다.
         if (savedInstanceState == null && repo.takeFirstRunLogin()) LoginActivity.openFirst(this);
+        else if (savedInstanceState == null) checkUpdate();
     }
 
     @Override
@@ -539,7 +540,9 @@ public class MainActivity extends Activity implements Repo.Listener {
                 .setMessage("1.0에서 이 휴대폰에만 저장해 둔 신고가 있어요. 다른 학생도 볼 수 있게 목록에 올릴까요?")
                 .setPositiveButton("올리기", (d, w) -> {
                     repo.uploadLegacy(old);
-                    Ui.toast(this, old.size() + "건을 올렸어요.");
+                    Ui.toast(this, old.size() > 1
+                            ? "1건을 올렸어요. 나머지는 다음에 앱을 열 때 하나씩 올릴 수 있어요."
+                            : "올렸어요.");
                 })
                 .setNegativeButton("지우기", (d, w) -> repo.clearLegacy())
                 .setNeutralButton("나중에", null)
@@ -557,6 +560,45 @@ public class MainActivity extends Activity implements Repo.Listener {
     }
 
     @SuppressWarnings("deprecation")
+    static final String SITE_URL = "https://eunyool10.github.io/changui-lost-found/";
+
+    /** 설치 사이트의 version.json을 보고 새 버전이 있으면 알려 줍니다. */
+    private void checkUpdate() {
+        new Thread(() -> {
+            try {
+                java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(SITE_URL + "version.json").openConnection();
+                c.setConnectTimeout(8000);
+                c.setReadTimeout(8000);
+                StringBuilder sb = new StringBuilder();
+                try (java.io.BufferedReader in = new java.io.BufferedReader(
+                        new java.io.InputStreamReader(c.getInputStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = in.readLine()) != null) sb.append(line);
+                }
+                org.json.JSONObject a = new org.json.JSONObject(sb.toString()).getJSONObject("android");
+                long latest = a.getLong("versionCode");
+                String name = a.optString("versionName");
+                String apk = a.optString("apk");
+                android.content.pm.PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+                @SuppressWarnings("deprecation")
+                long mine = Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
+                if (latest > mine && !apk.isEmpty()) runOnUiThread(() -> showUpdate(name, apk));
+            } catch (Exception ignored) {
+                // 인터넷이 없으면 다음에 다시 확인합니다.
+            }
+        }).start();
+    }
+
+    private void showUpdate(String name, String apk) {
+        if (isFinishing() || isDestroyed()) return;
+        new AlertDialog.Builder(this)
+                .setTitle("새 버전이 있어요")
+                .setMessage("분실물 센터 " + name + "이 나왔어요. 새 버전을 받아 설치해야 글 올리기와 채팅이 제대로 돼요. 지금 쓰던 글과 대화는 그대로 남아요.")
+                .setPositiveButton("받기", (d, w) -> Ui.openUrl(this, SITE_URL + apk))
+                .setNegativeButton("나중에", null)
+                .show();
+    }
+
     private String versionName() {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;

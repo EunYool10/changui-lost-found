@@ -49,6 +49,14 @@ rules_version = '2';
 // Collection: bans/{uid}                      관리자가 이용을 제한한 계정 (글쓰기·채팅 불가)
 //   - reason (1~100), at, by(관리자 uid)
 //
+// Collection: limits/{uid}                    도배 방지용 계정별 사용 기록 (본인만 읽기)
+//   - {kind}At: 마지막으로 쓴 시각, {kind}Win: 24시간 창이 시작된 시각, {kind}N: 창 안에서 쓴 횟수
+//   - kind: item(글) · chat(새 대화) · msg(메시지) · pic(사진) · rep(신고)
+//   글·대화·메시지·사진·신고를 만들 때 같은 쓰기에서 이 기록을 올려야 하고, 간격과 하루 횟수를 넘으면 거부됩니다.
+//
+// Collection: stats/photos                    서비스 전체 사진 수 (24시간 창마다 PHOTO_CAP장까지)
+//   - win: 창이 시작된 시각, n: 창 안에서 올라간 사진 수
+//
 // 관리자: 인증된 이메일(Google 로그인 또는 인증을 마친 이메일 계정)이 아래 목록에 있는 사용자
 //
 // ===============================================================
@@ -104,6 +112,67 @@ service cloud.firestore {
     }
 
 
+    // ---------- 도배 방지 ----------
+    // 계정마다: 글 30초 간격·하루 10개, 새 대화 5초 간격·하루 30개, 메시지 하루 500개,
+    //           사진 10초 간격·하루 30장, 신고 10초 간격·하루 20번
+    // 서비스 전체: 사진 하루 200장
+
+    function limitsPath() {
+      return /databases/$(database)/documents/limits/$(request.auth.uid);
+    }
+
+    function photosPath() {
+      return /databases/$(database)/documents/stats/photos;
+    }
+
+    function before() {
+      return resource == null ? {} : resource.data;
+    }
+
+    // 사용 기록의 한 종류(kind)가 그대로이거나, 간격을 지켜 24시간 창 안에서 1 올라갔는지(또는 새 창을 열었는지)
+    function limitStep(kind, gap, cap) {
+      let o = before();
+      let d = request.resource.data;
+      let at = kind + 'At';
+      let win = kind + 'Win';
+      let n = kind + 'N';
+      return (d.get(at, null) == o.get(at, null) && d.get(win, null) == o.get(win, null) && d.get(n, null) == o.get(n, null))
+        || (d.get(at, null) == request.time
+            && (o.get(at, null) == null || request.time > o.get(at, null) + gap)
+            && ((o.get(win, null) != null && d.get(win, null) == o.get(win, null)
+                 && d.get(n, 0) == o.get(n, 0) + 1 && d.get(n, 0) <= cap)
+                || ((o.get(win, null) == null || request.time > o.get(win, null) + duration.value(1, 'd'))
+                    && d.get(win, null) == request.time && d.get(n, 0) == 1)));
+    }
+
+    // 제한을 실제로 적용하는지. 예전 앱이 모두 새 버전으로 바뀐 뒤 true로 켭니다.
+    function enforceLimits() {
+      return false;
+    }
+
+    // kind 기록을 올려야 하는 쓰기인지 (적용 전에는 통과)
+    function limited(kind) {
+      return !enforceLimits() || bumped(kind);
+    }
+
+    // 사진을 올리는 쓰기: 내 사진 기록과 서비스 전체 사진 수를 함께 올려야 함
+    function photoLimited() {
+      return !enforceLimits() || (bumped('pic') && photoBumped());
+    }
+
+    // 이번 쓰기에서 내 사용 기록의 kind 시각이 지금으로 올라갔는지
+    function bumped(kind) {
+      return getAfter(limitsPath()).data.get(kind + 'At', null) == request.time;
+    }
+
+    // 이번 쓰기에서 서비스 전체 사진 수가 올라갔는지
+    function photoBumped() {
+      return existsAfter(photosPath())
+        && (!exists(photosPath())
+            || getAfter(photosPath()).data.n != get(photosPath()).data.n
+            || getAfter(photosPath()).data.win != get(photosPath()).data.win);
+    }
+
     // ---------- 물건 ----------
 
     // 이름(닉네임) 검사. 띄어쓰기·숫자·기호를 빼고 소문자로 바꾼 뒤 비교합니다.
@@ -154,7 +223,8 @@ service cloud.firestore {
         && notBanned()
         && isValidItem(request.resource.data)
         && nameAllowed(request.resource.data.ownerName)
-        && request.resource.data.createdAt == request.time;
+        && request.resource.data.createdAt == request.time
+        && limited('item');
 
       allow update: if isOwner(resource.data.ownerUid)
         && notBanned()
@@ -174,7 +244,8 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['data'])
           && str(request.resource.data.data, 1, 700000)
           && existsAfter(itemPath(itemId))
-          && getAfter(itemPath(itemId)).data.ownerUid == request.auth.uid;
+          && getAfter(itemPath(itemId)).data.ownerUid == request.auth.uid
+          && photoLimited();
 
         allow delete: if isAdmin() || (isAuthenticated()
           && exists(itemPath(itemId))
@@ -260,7 +331,8 @@ service cloud.firestore {
         && request.resource.data.lastText == ''
         && request.resource.data.lastSender == ''
         && request.resource.data.blockedBy == ''
-        && request.resource.data.leftBy.size() == 0;
+        && request.resource.data.leftBy.size() == 0
+        && limited('chat');
 
       allow update: if isAuthenticated()
         && request.auth.uid in resource.data.members
@@ -304,7 +376,9 @@ service cloud.firestore {
           && chat().blockedBy == ''
           && chat().leftBy.size() == 0
           && isValidMessage(request.resource.data)
-          && request.resource.data.sender == request.auth.uid;
+          && request.resource.data.sender == request.auth.uid
+          && limited('msg')
+          && (request.resource.data.type != 'image' || photoLimited());
 
         // 관리자는 개인정보 같은 부분을 가릴 수 있습니다. 내용만 바꾸고(사진은 지우기만), 보낸 사람·시간은 그대로입니다.
         allow update: if isAdmin()
@@ -335,7 +409,8 @@ service cloud.firestore {
         && str(request.resource.data.chatId, 0, 300)
         && request.resource.data.reason in ['욕설·비하', '거짓 정보·사기', '개인정보를 물어봄', '광고·도배', '기타']
         && str(request.resource.data.detail, 0, 500)
-        && request.resource.data.at == request.time;
+        && request.resource.data.at == request.time
+        && limited('rep');
 
       allow read, delete: if isAdmin();
 
@@ -356,6 +431,34 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['at'])
         && request.resource.data.at == request.time;
       allow read, delete: if isAdmin();
+    }
+
+    // ---------- 도배 방지 기록 ----------
+
+    match /limits/{uid} {
+      allow get: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['itemAt', 'itemWin', 'itemN', 'chatAt', 'chatWin', 'chatN',
+                                                 'msgAt', 'msgWin', 'msgN', 'picAt', 'picWin', 'picN',
+                                                 'repAt', 'repWin', 'repN'])
+        && limitStep('item', duration.value(30, 's'), 10)
+        && limitStep('chat', duration.value(5, 's'), 30)
+        && limitStep('msg', duration.value(0, 's'), 500)
+        && limitStep('pic', duration.value(10, 's'), 30)
+        && limitStep('rep', duration.value(10, 's'), 20);
+    }
+
+    match /stats/{statId} {
+      allow get: if isAuthenticated() && statId == 'photos';
+      // 사진을 올릴 때(내 사진 기록도 함께 올릴 때)만 1씩 올릴 수 있습니다.
+      allow create, update: if isAuthenticated()
+        && statId == 'photos'
+        && bumped('pic')
+        && request.resource.data.keys().hasOnly(['win', 'n'])
+        && ((before().get('win', null) != null && request.resource.data.get('win', null) == before().get('win', null)
+             && request.resource.data.get('n', 0) == before().get('n', 0) + 1 && request.resource.data.get('n', 0) <= 200)
+            || ((before().get('win', null) == null || request.time > before().get('win', null) + duration.value(1, 'd'))
+                && request.resource.data.get('win', null) == request.time && request.resource.data.get('n', 0) == 1));
     }
 
     // ---------- 이용 제한 ----------

@@ -485,15 +485,27 @@ public class FormActivity extends Activity {
         }
 
         if (isNew && repo.blockedByBan()) return;
-        repo.saveItem(r, isNew, photoArg);
-        saved = true;
-        if (isNew) {
-            startActivity(new Intent(this, DetailActivity.class)
-                    .putExtra(DetailActivity.EXTRA_ID, r.id)
-                    .putExtra(DetailActivity.EXTRA_JUST_SAVED, true));
-        } else {
-            Ui.toast(this, "저장했어요.");
+        boolean upload = photoArg != null && !photoArg.isEmpty();
+        if (upload) {
+            busy = true;
+            Ui.toast(this, "사진을 올리는 중이에요.");
         }
-        finish();
+        repo.saveItem(r, isNew, photoArg, (ok, err) -> {
+            busy = false;
+            if (isFinishing() || isDestroyed()) return;
+            if (!Boolean.TRUE.equals(ok)) {
+                Ui.toast(this, err != null ? err : "저장하지 못했어요. 인터넷 연결을 확인해 주세요.");
+                return;
+            }
+            saved = true;
+            if (isNew) {
+                startActivity(new Intent(this, DetailActivity.class)
+                        .putExtra(DetailActivity.EXTRA_ID, r.id)
+                        .putExtra(DetailActivity.EXTRA_JUST_SAVED, true));
+            } else {
+                Ui.toast(this, "저장했어요.");
+            }
+            finish();
+        });
     }
 }
