@@ -42,7 +42,7 @@
     <string name="guide_3">물건을 찾았거나 주인에게 돌려주었다면 상세 화면이나 채팅방 메뉴에서 상태를 바꿔 주세요.</string>
     <string name="guide_4">분실물을 신고하면 종류와 이름이 비슷한 습득물을 상세 화면에서 바로 보여 드려요.</string>
     <string name="storage_title">저장과 개인정보</string>
-    <string name="storage_body">올린 물건과 채팅은 분실물 센터 서버(Google Firebase, 서울)에 저장돼요. 물건 글은 앱을 쓰는 사람 누구나 볼 수 있고, 채팅은 대화하는 두 사람만 볼 수 있어요. 불쾌한 글이나 대화는 신고해 주세요. 신고가 들어온 대화는 운영자가 확인할 수 있어요.</string>
+    <string name="storage_body">올린 물건과 채팅은 분실물 센터 서버(Google Firebase, 서울)에 저장돼요. 물건 글은 앱을 쓰는 사람 누구나 볼 수 있어요. 채팅은 대화하는 두 사람이 보고, 괴롭힘이나 사기를 막기 위해 운영자도 모든 대화를 확인할 수 있어요. 불쾌한 글이나 대화는 신고해 주세요.</string>
     <string name="info">정보</string>
     <string name="homepage">학교 홈페이지</string>
     <string name="version">앱 버전</string>

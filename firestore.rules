@@ -23,7 +23,7 @@ rules_version = '2';
 // Collection: items/{itemId}/photo/main       원본 사진
 //   - data: string (1~700000, JPEG base64)
 //
-// Collection: chats/{itemId_guestUid}         물건 하나를 두고 두 사람이 나누는 대화
+// Collection: chats/{itemId_guestUid}         물건 하나를 두고 두 사람이 나누는 대화 (관리자는 모든 대화를 읽기만 가능)
 //   - itemId, itemName, itemKind, itemThumb: 물건 글과 같아야 함 (바꿀 수 없음)
 //   - ownerUid/ownerName: 글쓴이, guestUid/guestName: 대화를 건 사람 (바꿀 수 없음)
 //   - members: [ownerUid, guestUid] (바꿀 수 없음)
@@ -43,7 +43,7 @@ rules_version = '2';
 //   - reporterUid, targetUid, itemId, chatId, reason, detail, at
 //   - status ('open' | 'done'), handledAt, handledBy: 관리자가 처리할 때만 붙음
 //
-// Collection: reportedChats/{chatId}          신고가 들어온 대화 표시 (관리자는 이 대화만 열람)
+// Collection: reportedChats/{chatId}          신고가 들어온 대화 표시 (관리자 페이지에서 '신고됨'으로 보임)
 //   - at: timestamp
 //
 // Collection: bans/{uid}                      관리자가 이용을 제한한 계정 (글쓰기·채팅 불가)
@@ -103,10 +103,6 @@ service cloud.firestore {
       return !exists(/databases/$(database)/documents/bans/$(request.auth.uid));
     }
 
-    // 관리자는 신고가 들어온 대화만 볼 수 있습니다.
-    function isReportedChat(chatId) {
-      return exists(/databases/$(database)/documents/reportedChats/$(chatId));
-    }
 
     // ---------- 물건 ----------
 
@@ -216,11 +212,10 @@ service cloud.firestore {
     match /chats/{chatId} {
       // 없는 대화방인지 확인할 수 있게, 없는 문서 읽기는 허용합니다.
       allow get: if isAuthenticated()
-        && (resource == null || request.auth.uid in resource.data.members
-            || (isAdmin() && isReportedChat(chatId)));
+        && (resource == null || request.auth.uid in resource.data.members || isAdmin());
 
-      // 앱은 members array-contains 내 uid 로만 목록을 조회합니다.
-      allow list: if isAuthenticated() && request.auth.uid in resource.data.members;
+      // 앱은 members array-contains 내 uid 로만 목록을 조회합니다. 관리자는 모든 대화 목록을 봅니다.
+      allow list: if isAuthenticated() && (request.auth.uid in resource.data.members || isAdmin());
 
       allow create: if isAuthenticated()
         && notBanned()
@@ -271,7 +266,7 @@ service cloud.firestore {
         }
 
         allow read: if isAuthenticated()
-          && (request.auth.uid in chat().members || (isAdmin() && isReportedChat(chatId)));
+          && (request.auth.uid in chat().members || isAdmin());
 
         allow create: if isAuthenticated()
           && notBanned()
