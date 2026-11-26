@@ -18,8 +18,8 @@ android {
         applicationId = "kr.hs.changui.lostfound"
         minSdk = 23
         targetSdk = 36
-        versionCode = 8
-        versionName = "2.0.6"
+        versionCode = 9
+        versionName = "2.0.7"
         manifestPlaceholders["kakaoScheme"] = if (kakaoNativeAppKey.isEmpty()) "kakaonotset" else "kakao$kakaoNativeAppKey"
         resValue("string", "kakao_native_app_key", kakaoNativeAppKey)
         resValue("string", "auth_server_url", authServerUrl)
