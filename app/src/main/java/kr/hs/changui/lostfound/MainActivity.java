@@ -106,6 +106,8 @@ public class MainActivity extends Activity implements Repo.Listener {
             tab = getIntent().getIntExtra(EXTRA_TAB, TAB_HOME);
         }
         selectTab(tab);
+        // 처음 설치해 열었으면 로그인 창을 한 번 보여 줍니다. 로그인 없이 시작해도 됩니다.
+        if (savedInstanceState == null && repo.takeFirstRunLogin()) LoginActivity.openFirst(this);
     }
 
     @Override

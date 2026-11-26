@@ -234,7 +234,10 @@ function stopUserListeners() {
   S.chats = [];
   S.banned = '';
 }
+// 저장된 계정 없이 처음 들어온 사람이면 로그인 창을 한 번 보여 줍니다. (이미 쓰던 사람은 건너뜀)
+let firstAuth = true, firstVisit = false;
 onAuthStateChanged(auth, (user) => {
+  if (firstAuth) { firstAuth = false; firstVisit = !user && !store.get('lf_seen'); store.set('lf_seen', '1'); }
   if (user) {
     authReadyResolve();
     if (S.uid !== user.uid) stopUserListeners();
@@ -1206,7 +1209,7 @@ const LOGIN_MODES = {
 };
 
 /** 로그인 모달. 로그인 / 회원가입 / 비밀번호 찾기 / 비밀번호 변경을 카드 하나에서 바꿔 가며 보여 줍니다. */
-function openLogin(startMode) {
+function openLogin(startMode, { first = false } = {}) {
   const bg = document.createElement('div');
   bg.className = 'dialog-bg login-bg';
   document.body.appendChild(bg);
@@ -1218,12 +1221,12 @@ function openLogin(startMode) {
   function render(mode) {
     const M = LOGIN_MODES[mode];
     const sub = mode === 'login'
-      ? (hasAnonymousData() ? '다른 기기에서 가입한 계정으로 로그인하면, 지금 익명으로 올린 글과 대화는 이 브라우저에서 더 이상 보이지 않아요.' : '계정에 로그인하고 글과 대화를 어디서든 이어서 보세요.')
+      ? (first ? '로그인해 두면 휴대폰을 바꾸거나 앱에서도 내 글과 대화를 이어서 볼 수 있어요.\n로그인하지 않아도 바로 쓸 수 있어요.' : hasAnonymousData() ? '다른 기기에서 가입한 계정으로 로그인하면, 지금 익명으로 올린 글과 대화는 이 브라우저에서 더 이상 보이지 않아요.' : '계정에 로그인하고 글과 대화를 어디서든 이어서 보세요.')
       : M.sub;
     const last = store.get('lf_last_login') || '';
     bg.innerHTML = `<div class="login-card" role="dialog" aria-modal="true" aria-labelledby="lm-title">
       <button class="icon-btn lm-close" type="button" aria-label="닫기">${CLOSE_ICON}</button>
-      <h2 id="lm-title">${esc(M.title)}</h2>
+      <h2 id="lm-title">${esc(first && mode === 'login' ? '반가워요' : M.title)}</h2>
       <p class="lm-sub">${esc(sub)}</p>
       <form id="lm-form" novalidate>
         ${M.fields.map(([label, type, auto, hint], i) => `<label class="lm-label" for="lm${i}">${esc(label)}</label>
@@ -1240,6 +1243,7 @@ function openLogin(startMode) {
         <button type="button" class="lm-kakao" id="lm-kakao">${KAKAO_BUBBLE}<span>카카오</span>${last === 'kakao' ? '<i class="recent">최근 로그인</i>' : ''}</button>
       </div>` : ''}
       ${M.bottom ? `<p class="lm-bottom">${esc(M.bottom[0])} <button type="button" data-mode="${M.bottom[2]}">${esc(M.bottom[1])}</button></p>` : ''}
+      ${first && mode === 'login' ? '<button type="button" class="lm-skip" id="lm-skip">로그인 없이 시작하기</button>' : ''}
     </div>`;
     const card = bg.querySelector('.login-card');
     const err = card.querySelector('#lm-err'), done = card.querySelector('#lm-done'), main = card.querySelector('#lm-main');
@@ -1252,6 +1256,8 @@ function openLogin(startMode) {
       main.dataset.done = '1';
     };
     card.querySelector('.lm-close').onclick = close;
+    const skip = card.querySelector('#lm-skip');
+    if (skip) skip.onclick = close;
     card.querySelectorAll('[data-mode]').forEach((b) => { b.onclick = () => render(b.dataset.mode); });
     card.querySelectorAll('[data-eye]').forEach((b) => {
       b.onclick = () => {
@@ -1266,8 +1272,8 @@ function openLogin(startMode) {
     if (g) g.onclick = async () => { if (await googleLogin(showError)) close(); };
     const k = card.querySelector('#lm-kakao');
     if (k) k.onclick = () => kakaoLogin(showError);
-    const first = card.querySelector('input');
-    if (first) setTimeout(() => first.focus(), 30);
+    const firstInput = card.querySelector('input');
+    if (firstInput) setTimeout(() => firstInput.focus(), 30);
 
     card.querySelector('#lm-form').onsubmit = async (ev) => {
       ev.preventDefault();
@@ -1633,3 +1639,6 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js', {
 
 route();
 finishKakaoRedirect();
+authReady.then(() => {
+  if (firstVisit && !loggedIn() && !document.querySelector('.login-bg')) openLogin('login', { first: true });
+});
