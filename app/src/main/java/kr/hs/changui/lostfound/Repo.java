@@ -379,8 +379,29 @@ final class Repo {
         return u == null ? null : u.getUid();
     }
 
+    /** 운영진처럼 보이는 이름. 관리자만 쓸 수 있어요. (서버 규칙도 같은 목록으로 막습니다) */
+    private static final java.util.regex.Pattern RESERVED_NAME = java.util.regex.Pattern.compile("관리|운영|스태프|스탭|staff|admin|manager|moderator|operator|official|system|root|매니저|개발자|개발팀|공식|분실물센터|시스템|선생님|교사|교무");
+    /** 욕설·성적인 말. 아무도 이름에 쓸 수 없어요. */
+    private static final java.util.regex.Pattern BAD_NAME = java.util.regex.Pattern.compile("씨발|시발|씨바|씨빨|씨팔|시팔|ㅅㅂ|ㅆㅂ|병신|븅신|빙신|ㅂㅅ|개새끼|개새기|개색기|개색끼|새끼|색끼|좆|존나|졸라|ㅈㄴ|지랄|ㅈㄹ|미친|또라이|닥쳐|꺼져|엿먹어|염병|등신|썅|개같|니미|느금마|니애미|애미|애비|fuck|shit|bitch|섹스|쎅스|섹쓰|쎅쓰|ㅅㅅ|야동|자위|보지|자지|성기|음경|질싸|강간|성폭행|몸캠|꼬추|젖꼭지|sex|porn|dick|pussy|boob|nude|xxx");
+    static final String BAD_NAME_MSG = "욕설이나 성적인 말이 들어간 이름은 쓸 수 없어요.";
+    static final String RESERVED_NAME_MSG = "'관리자', '운영자', 'STAFF'처럼 운영진으로 보일 수 있는 이름은 쓸 수 없어요.";
+
+    private static String normName(String n) {
+        return n.toLowerCase(Locale.ROOT).replaceAll("[\\s\\d._~!@#*·-]", "");
+    }
+
+    static boolean isReservedName(String n) {
+        return n != null && RESERVED_NAME.matcher(normName(n)).find();
+    }
+
+    static boolean isBadName(String n) {
+        return n != null && BAD_NAME.matcher(normName(n)).find();
+    }
+
     String nickname() {
         String n = prefs.getString("nickname", null);
+        // 예전에 저장한 닉네임이 운영진 이름이면 새 익명 닉네임으로 바꿉니다.
+        if (n != null && (isBadName(n) || (auth.getCurrentUser() != null && !isAdmin() && isReservedName(n)))) n = null;
         if (n == null) {
             n = "익명" + (1000 + new Random().nextInt(9000));
             prefs.edit().putString("nickname", n).apply();

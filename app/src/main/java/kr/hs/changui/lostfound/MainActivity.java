@@ -475,6 +475,8 @@ public class MainActivity extends Activity implements Repo.Listener {
                 .setPositiveButton("저장", (d, w) -> {
                     String name = input.getText().toString().trim();
                     if (name.isEmpty()) Ui.toast(this, "닉네임을 적어 주세요.");
+                    else if (Repo.isBadName(name)) Ui.toast(this, Repo.BAD_NAME_MSG);
+                    else if (!repo.isAdmin() && Repo.isReservedName(name)) Ui.toast(this, Repo.RESERVED_NAME_MSG);
                     else {
                         repo.setNickname(name);
                         Ui.toast(this, "앞으로 올리는 글과 새 대화에 '" + name + "'(으)로 보여요.");

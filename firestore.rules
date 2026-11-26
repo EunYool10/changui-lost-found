@@ -106,6 +106,25 @@ service cloud.firestore {
 
     // ---------- 물건 ----------
 
+    // 이름(닉네임) 검사. 띄어쓰기·숫자·기호를 빼고 소문자로 바꾼 뒤 비교합니다.
+    function normName(n) {
+      return n.lower().replace('[\\s\\d._~!@#*·-]', '');
+    }
+
+    // 운영진처럼 보이는 이름(관리자, 운영자, STAFF …)은 관리자만 쓸 수 있습니다.
+    function isReservedName(n) {
+      return normName(n).matches('.*(관리|운영|스태프|스탭|staff|admin|manager|moderator|operator|official|system|root|매니저|개발자|개발팀|공식|분실물센터|시스템|선생님|교사|교무).*');
+    }
+
+    // 욕설·성적인 말이 들어간 이름은 아무도 쓸 수 없습니다.
+    function isBadName(n) {
+      return normName(n).matches('.*(씨발|시발|씨바|씨빨|씨팔|시팔|ㅅㅂ|ㅆㅂ|병신|븅신|빙신|ㅂㅅ|개새끼|개새기|개색기|개색끼|새끼|색끼|좆|존나|졸라|ㅈㄴ|지랄|ㅈㄹ|미친|또라이|닥쳐|꺼져|엿먹어|염병|등신|썅|개같|니미|느금마|니애미|애미|애비|fuck|shit|bitch|섹스|쎅스|섹쓰|쎅쓰|ㅅㅅ|야동|자위|보지|자지|성기|음경|질싸|강간|성폭행|몸캠|꼬추|젖꼭지|sex|porn|dick|pussy|boob|nude|xxx).*');
+    }
+
+    function nameAllowed(n) {
+      return !isBadName(n) && (isAdmin() || !isReservedName(n));
+    }
+
     function isValidItem(d) {
       let fields = ['ownerUid', 'ownerName', 'kind', 'name', 'category', 'place', 'date',
                     'storage', 'detail', 'status', 'thumb', 'hasPhoto', 'resolvedAt',
@@ -134,10 +153,12 @@ service cloud.firestore {
       allow create: if isOwner(request.resource.data.ownerUid)
         && notBanned()
         && isValidItem(request.resource.data)
+        && nameAllowed(request.resource.data.ownerName)
         && request.resource.data.createdAt == request.time;
 
       allow update: if isOwner(resource.data.ownerUid)
         && isValidItem(request.resource.data)
+        && (request.resource.data.ownerName == resource.data.ownerName || nameAllowed(request.resource.data.ownerName))
         && areImmutableFieldsUnchanged(['ownerUid', 'kind', 'createdAt']);
 
       allow delete: if isOwner(resource.data.ownerUid) || isAdmin();
@@ -220,6 +241,7 @@ service cloud.firestore {
       allow create: if isAuthenticated()
         && notBanned()
         && isValidChat(request.resource.data)
+        && nameAllowed(request.resource.data.guestName)
         && chatId == request.resource.data.itemId + '_' + request.auth.uid
         && request.resource.data.guestUid == request.auth.uid
         && request.resource.data.ownerUid != request.auth.uid
