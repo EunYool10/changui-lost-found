@@ -52,6 +52,7 @@ import kotlin.jvm.functions.Function2;
  */
 public class LoginActivity extends Activity {
     static final String EXTRA_MODE = "mode";
+    static final String EXTRA_FIRST = "first";
     static final String LOGIN = "login";
     static final String SIGNUP = "signup";
     static final String RESET = "reset";
@@ -72,9 +73,15 @@ public class LoginActivity extends Activity {
     private Button main;
     private boolean finished;
     private boolean busy;
+    /** 앱을 처음 열었을 때 띄운 창이면 환영 문구와 '로그인 없이 시작하기'를 보여 줍니다. */
+    private boolean first;
 
     static void open(Context c, String mode) {
         c.startActivity(new Intent(c, LoginActivity.class).putExtra(EXTRA_MODE, mode));
+    }
+
+    static void openFirst(Context c) {
+        c.startActivity(new Intent(c, LoginActivity.class).putExtra(EXTRA_MODE, LOGIN).putExtra(EXTRA_FIRST, true));
     }
 
     @Override
@@ -85,6 +92,7 @@ public class LoginActivity extends Activity {
         mode = getIntent().getStringExtra(EXTRA_MODE);
         if (savedInstanceState != null) mode = savedInstanceState.getString(EXTRA_MODE, mode);
         if (mode == null) mode = LOGIN;
+        first = getIntent().getBooleanExtra(EXTRA_FIRST, false);
         Ui.fitSystemBars(findViewById(R.id.root), findViewById(R.id.root));
 
         int[] fieldIds = {R.id.field1, R.id.field2, R.id.field3};
@@ -123,6 +131,7 @@ public class LoginActivity extends Activity {
         findViewById(R.id.outside).setOnClickListener(v -> finish());
         findViewById(R.id.root).setOnClickListener(v -> finish());
         findViewById(R.id.btn_close).setOnClickListener(v -> finish());
+        findViewById(R.id.btn_skip).setOnClickListener(v -> finish());
         findViewById(R.id.btn_google).setOnClickListener(v -> googleLogin());
         findViewById(R.id.btn_kakao).setOnClickListener(v -> kakaoLogin());
         findViewById(R.id.btn_forgot).setOnClickListener(v -> setMode(RESET));
@@ -185,8 +194,10 @@ public class LoginActivity extends Activity {
                 button = "변경하기";
                 break;
             default:
-                title = "다시 만나서 반가워요";
-                sub = hasAnonymousData()
+                title = first ? "반가워요" : "다시 만나서 반가워요";
+                sub = first
+                        ? "로그인해 두면 휴대폰을 바꾸거나 웹에서도 내 글과 대화를 이어서 볼 수 있어요. 로그인하지 않아도 바로 쓸 수 있어요."
+                        : hasAnonymousData()
                         ? "다른 기기에서 가입한 계정으로 로그인하면, 지금 익명으로 올린 글과 대화는 이 휴대폰에서 더 이상 보이지 않아요."
                         : "계정에 로그인하고 글과 대화를 어디서든 이어서 보세요.";
                 field(0, "이메일", "이메일 주소를 입력하세요", EMAIL_TYPE, R.drawable.ic_mail);
@@ -204,6 +215,7 @@ public class LoginActivity extends Activity {
         TextView bottomLink = findViewById(R.id.bottom_link);
         bottomLink.setVisibility(bottom == null ? View.GONE : View.VISIBLE);
         if (bottom != null) bottomLink.setText(bottom);
+        findViewById(R.id.btn_skip).setVisibility(first && login ? View.VISIBLE : View.GONE);
         String last = repo.lastLogin();
         findViewById(R.id.recent_google).setVisibility("google".equals(last) ? View.VISIBLE : View.GONE);
         findViewById(R.id.recent_kakao).setVisibility("kakao".equals(last) ? View.VISIBLE : View.GONE);

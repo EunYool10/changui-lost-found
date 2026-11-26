@@ -326,6 +326,20 @@
                     android:paddingBottom="8dp"
                     android:textColor="@color/text2"
                     android:textSize="14sp" />
+
+                <TextView
+                    android:id="@+id/btn_skip"
+                    android:layout_width="match_parent"
+                    android:layout_height="48dp"
+                    android:layout_marginTop="6dp"
+                    android:background="@drawable/bg_row"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:text="로그인 없이 시작하기"
+                    android:textColor="@color/text3"
+                    android:textSize="14sp"
+                    android:visibility="gone" />
             </LinearLayout>
         </FrameLayout>
     </ScrollView>

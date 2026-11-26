@@ -78,6 +78,8 @@ final class Repo {
     private String banned = "";
     private String listenedUid;
     private String problem;
+    /** 앱을 처음 설치해 열었는지 (저장된 계정이 하나도 없었는지) */
+    private final boolean freshInstall;
 
     static synchronized Repo get(Context context) {
         if (instance == null) instance = new Repo(context.getApplicationContext());
@@ -89,6 +91,7 @@ final class Repo {
         auth = FirebaseAuth.getInstance();
         db = FirebaseFirestore.getInstance();
         prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        freshInstall = auth.getCurrentUser() == null;
         auth.addAuthStateListener(a -> onAuthChanged());
     }
 
@@ -251,6 +254,13 @@ final class Repo {
         c.disconnect();
         if (code >= 400) throw new java.io.IOException("HTTP " + code);
         return new JSONObject(s.toString());
+    }
+
+    /** 처음 설치해 연 사람에게 한 번만 로그인 창을 보여 줍니다. 이미 쓰던 사람은 건너뜁니다. */
+    boolean takeFirstRunLogin() {
+        if (prefs.getBoolean("first_login_shown", false)) return false;
+        prefs.edit().putBoolean("first_login_shown", true).apply();
+        return freshInstall;
     }
 
     // ---- 이메일 계정 (자체 가입) ----
