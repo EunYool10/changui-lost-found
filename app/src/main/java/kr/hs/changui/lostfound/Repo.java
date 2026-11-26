@@ -901,6 +901,23 @@ final class Repo {
         return true;
     }
 
+    /** 가입·첫 로그인 때 동의한 약관 버전을 남깁니다. (기록에 실패해도 가입은 그대로) */
+    void recordConsent(String method) {
+        String me = uid();
+        if (me == null) return;
+        DocumentReference ref = db.collection("consents").document(me);
+        ref.get().addOnSuccessListener(d -> {
+            if (d.exists() && Legal.VERSION.equals(d.getString("terms"))) return;
+            Map<String, Object> m = new HashMap<>();
+            m.put("terms", Legal.VERSION);
+            m.put("privacy", Legal.VERSION);
+            m.put("age14", "email".equals(method));
+            m.put("method", method);
+            m.put("at", FieldValue.serverTimestamp());
+            ref.set(m);
+        });
+    }
+
     // ---- 도배 방지: 계정별 사용 기록 (서버 규칙과 같은 값) ----
 
     static final class LimitException extends Exception {
