@@ -33,11 +33,11 @@ rules_version = '2';
 //   - blockedBy: '' 또는 차단한 사람 uid (차단한 사람만 풀 수 있음)
 //   - leftBy: 나간 사람 uid 목록 (자기 자신만 넣고 뺄 수 있음)
 //
-// Collection: chats/{chatId}/messages/{msgId}
+// Collection: chats/{chatId}/messages/{msgId}   (관리자가 가리면 masked, maskedAt, maskedBy가 붙음)
 //   - sender: 보낸 사람 uid / type: 'text' | 'image' | 'meet' | 'notice'
 //   - text: string (0~1000) / image: string (0~600000, JPEG base64)
 //   - at: timestamp (서버 시각)
-//   만들기만 가능, 고치거나 지울 수 없음
+//   보낸 사람은 만들기만 가능. 관리자만 내용을 가릴 수 있고, 아무도 지울 수 없음
 //
 // Collection: abuseReports/{id}               신고 (누구나 쓰기, 관리자만 읽기·처리)
 //   - reporterUid, targetUid, itemId, chatId, reason, detail, at
@@ -245,6 +245,11 @@ service cloud.firestore {
                                         'ownerName', 'guestUid', 'guestName', 'members', 'createdAt'])
         && isValidChatChange();
 
+      // 관리자는 가린 메시지에 맞춰 대화 목록의 미리보기만 고칠 수 있습니다.
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastText'])
+        && str(request.resource.data.lastText, 0, 100);
+
       allow delete: if false;
 
       match /messages/{msgId} {
@@ -276,7 +281,17 @@ service cloud.firestore {
           && isValidMessage(request.resource.data)
           && request.resource.data.sender == request.auth.uid;
 
-        allow update, delete: if false;
+        // 관리자는 개인정보 같은 부분을 가릴 수 있습니다. 내용만 바꾸고(사진은 지우기만), 보낸 사람·시간은 그대로입니다.
+        allow update: if isAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['text', 'image', 'masked', 'maskedAt', 'maskedBy'])
+          && str(request.resource.data.text, 1, 1000)
+          && (request.resource.data.image == resource.data.image || request.resource.data.image == '')
+          && request.resource.data.masked == true
+          && request.resource.data.maskedAt == request.time
+          && request.resource.data.maskedBy == request.auth.uid;
+
+        allow delete: if false;
       }
     }
 

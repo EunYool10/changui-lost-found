@@ -641,7 +641,11 @@ public class ChatActivity extends Activity implements Repo.Listener {
             label.setTextColor(textColor);
             text.setMaxWidth((int) (getResources().getDisplayMetrics().widthPixels * 0.68f));
 
-            if (Message.IMAGE.equals(m.type)) {
+            TextView maskedNote = v.findViewById(R.id.msg_masked);
+            maskedNote.setVisibility(m.masked ? View.VISIBLE : View.GONE);
+            maskedNote.setGravity(mine ? Gravity.END : Gravity.START);
+
+            if (Message.IMAGE.equals(m.type) && !m.masked) {
                 bubble.setBackground(null);
                 label.setVisibility(View.GONE);
                 text.setVisibility(View.GONE);

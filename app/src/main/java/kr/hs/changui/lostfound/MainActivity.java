@@ -36,30 +36,32 @@ public class MainActivity extends Activity implements Repo.Listener {
     private static final int[] NAV_ICONS = {
             R.drawable.ic_home, R.drawable.ic_box, R.drawable.ic_search, R.drawable.ic_chat, R.drawable.ic_info};
 
-    /** 이용 방법 탭: 학생이 상황별로 따라 하는 순서. 첫 칸이 제목, 나머지가 항목입니다. */
-    static final String[][] GUIDE = {
-            {"물건을 잃어버렸다면",
-                    "'습득물' 탭에서 누가 이미 주워서 올려 두었는지 먼저 찾아보세요. 위쪽 종류 버튼이나 검색으로 좁힐 수 있어요.",
-                    "없으면 홈의 '분실물 신고'를 눌러 물건 이름, 종류, 잃어버린 장소와 날짜를 적어 올려요. 비슷한 사진이 있으면 같이 올리면 좋아요.",
-                    "내가 올린 글 아래 '비슷한 습득물'을 가끔 확인해 보세요. 비슷한 물건이 올라오면 거기에 보여요.",
-                    "내 물건 같으면 '제 물건이에요 · 채팅'을 눌러 주운 사람과 이야기하고, 채팅방 메뉴의 '약속 잡기'로 만날 장소와 시간을 정해요.",
-                    "돌려받았으면 내 글에서 '찾았어요'를 눌러 주세요. 다른 친구들이 헷갈리지 않아요."},
-            {"물건을 주웠다면",
-                    "지갑, 휴대폰 같은 귀중품은 먼저 담임 선생님이나 교무실에 맡겨요.",
-                    "홈의 '습득물 등록'에서 물건 사진을 찍고, 주운 장소와 맡겨 둔 곳을 적어 올려요.",
-                    "주인이 채팅을 보내면 아래 '채팅' 탭에 빨간 점이 생겨요. 돌려줄 장소와 시간을 정해요.",
-                    "돌려줬으면 글이나 채팅방 메뉴에서 '주인에게 돌려줬어요'를 눌러 주세요."},
-            {"채팅할 때 지켜 주세요",
-                    "전화번호, 주소, 학번 같은 개인정보는 보내지 마세요.",
-                    "괴롭힘이나 사기를 막기 위해 운영자가 모든 대화를 확인할 수 있어요.",
-                    "만날 때는 교무실 앞처럼 사람이 많은 학교 안 장소에서 만나요.",
-                    "불쾌한 말을 들었다면 채팅방 오른쪽 위 메뉴에서 신고하거나 차단할 수 있어요."},
-            {"자주 묻는 질문",
-                    "로그인해야 하나요? 아니요. 앱을 열면 익명 계정이 자동으로 만들어져서 바로 쓸 수 있어요. 원하면 아래 '계정'에서 이메일로 가입하거나 Google·카카오로 로그인할 수 있어요.",
-                    "운영자가 채팅을 볼 수 있나요? 네. 괴롭힘이나 사기를 막기 위해 운영자는 모든 대화를 읽을 수 있어요. 대화에 끼어들거나 메시지를 보내지는 않아요.",
-                    "닉네임은 어떻게 바꾸나요? 아래 '내 정보'에서 바꿀 수 있어요. 실명이나 학번은 쓰지 마세요.",
-                    "앱을 지우면 어떻게 되나요? 가입하지 않았다면 익명 계정과 대화 목록이 사라져요. 이메일·Google·카카오로 로그인해 두면 다시 로그인해서 이어서 쓸 수 있어요.",
-                    "비밀번호를 잊었다면요? 아래 '계정'을 눌러 로그인 화면의 '비밀번호 찾기'에서 재설정 메일을 받을 수 있어요. 로그인한 뒤에는 '비밀번호 변경'으로 바꿀 수 있어요."},
+    /** 이용 방법: 상황을 고르면 그때 따라 할 단계가 보입니다. 단계는 {제목, 설명} */
+    static final String[] GUIDE_TABS = {"잃어버렸어요", "주웠어요", "채팅 규칙"};
+    static final String[][][] GUIDE_STEPS = {
+            {
+                    {"습득물부터 찾아보기", "'습득물' 탭에서 누가 이미 주워 올렸는지 확인해요. 위쪽 종류 버튼이나 검색으로 좁힐 수 있어요."},
+                    {"분실물 신고하기", "없으면 홈의 '분실물 신고'에서 물건 이름, 종류, 잃어버린 장소와 날짜를 적어요. 비슷한 사진이 있으면 함께 올려요."},
+                    {"비슷한 물건 확인하기", "내 글 아래 '비슷한 습득물'에 비슷한 물건이 올라오면 보여요. 가끔 확인해 주세요."},
+                    {"채팅으로 약속 잡기", "내 물건 같으면 '제 물건이에요 · 채팅'을 눌러 주운 사람과 이야기하고, 채팅방 메뉴의 '약속 잡기'로 만날 곳과 시간을 정해요."},
+                    {"찾았다고 표시하기", "돌려받았으면 내 글에서 '찾았어요'를 눌러 주세요. 다른 친구들이 헷갈리지 않아요."}},
+            {
+                    {"귀중품은 먼저 맡기기", "지갑, 휴대폰 같은 귀중품은 담임 선생님이나 교무실에 먼저 맡겨요."},
+                    {"습득물 등록하기", "홈의 '습득물 등록'에서 사진을 찍고, 주운 장소와 맡겨 둔 곳을 적어요."},
+                    {"채팅 확인하기", "주인이 채팅을 보내면 아래 '채팅' 탭에 빨간 점이 생겨요. 돌려줄 장소와 시간을 정해요."},
+                    {"돌려줬다고 표시하기", "글이나 채팅방 메뉴에서 '주인에게 돌려줬어요'를 눌러 주세요."}},
+            {
+                    {"개인정보는 보내지 않기", "전화번호, 주소, 학번은 채팅으로 보내지 마세요."},
+                    {"사람 많은 곳에서 만나기", "교무실 앞처럼 학교 안에서 사람이 많은 곳에서 만나요."},
+                    {"불쾌하면 신고·차단", "채팅방 오른쪽 위 메뉴에서 신고하거나 차단할 수 있어요."},
+                    {"운영자가 대화를 확인해요", "괴롭힘이나 사기를 막기 위해 운영자가 모든 대화를 볼 수 있어요. 욕설이나 부적절한 말은 운영자가 가릴 수 있어요."}},
+    };
+    static final String[][] FAQ = {
+            {"로그인해야 하나요?", "아니요. 앱을 열면 익명 계정이 자동으로 만들어져서 바로 쓸 수 있어요. 원하면 아래 '계정'에서 이메일로 가입하거나 Google·카카오로 로그인할 수 있어요."},
+            {"운영자가 채팅을 볼 수 있나요?", "네. 괴롭힘이나 사기를 막기 위해 운영자는 모든 대화를 읽을 수 있어요. 욕설이나 부적절한 말은 가릴 수 있고, 대화에 메시지를 보내지는 않아요."},
+            {"닉네임은 어떻게 바꾸나요?", "아래 '내 정보'에서 바꿀 수 있어요. 실명이나 학번은 쓰지 마세요."},
+            {"앱을 지우면 어떻게 되나요?", "가입하지 않았다면 익명 계정과 대화 목록이 사라져요. 이메일·Google·카카오로 로그인해 두면 다시 로그인해서 이어서 쓸 수 있어요."},
+            {"비밀번호를 잊었다면요?", "아래 '계정'을 눌러 로그인 화면의 '비밀번호 찾기'에서 재설정 메일을 받을 수 있어요. 로그인한 뒤에는 '비밀번호 변경'으로 바꿀 수 있어요."},
     };
     private static final int[] NAV_LABELS = {
             R.string.nav_home, R.string.nav_found, R.string.nav_lost, R.string.nav_chat, R.string.nav_me};
@@ -72,6 +74,8 @@ public class MainActivity extends Activity implements Repo.Listener {
     private View homePage;
     private View chatsPage;
     private View mePage;
+    private LinearLayout guideSteps;
+    private final TextView[] guideSegs = new TextView[3];
     private final ChatAdapter chatAdapter = new ChatAdapter();
     private int tab = TAB_HOME;
     private Object backCallback;
@@ -336,35 +340,61 @@ public class MainActivity extends Activity implements Repo.Listener {
 
     // ---- 내 정보 ----
 
+    /** 이용 방법에서 상황(잃어버렸어요/주웠어요/채팅 규칙)을 고르면 그 단계를 보여 줍니다. */
+    private void selectGuide(int index) {
+        if (index < 0 || index >= GUIDE_STEPS.length) index = 0;
+        getSharedPreferences("lost_found", MODE_PRIVATE).edit().putInt("guide_tab", index).apply();
+        for (int i = 0; i < guideSegs.length; i++) {
+            boolean on = i == index;
+            guideSegs[i].setSelected(on);
+            guideSegs[i].setBackgroundResource(on ? R.drawable.bg_seg_on : 0);
+            guideSegs[i].setTextColor(getColor(on ? R.color.accent : R.color.text2));
+        }
+        guideSteps.removeAllViews();
+        String[][] steps = GUIDE_STEPS[index];
+        for (int i = 0; i < steps.length; i++) {
+            View row = getLayoutInflater().inflate(R.layout.item_guide_step, guideSteps, false);
+            ((TextView) row.findViewById(R.id.step_no)).setText(String.valueOf(i + 1));
+            ((TextView) row.findViewById(R.id.step_title)).setText(steps[i][0]);
+            ((TextView) row.findViewById(R.id.step_desc)).setText(steps[i][1]);
+            row.findViewById(R.id.step_line).setVisibility(i == steps.length - 1 ? View.INVISIBLE : View.VISIBLE);
+            guideSteps.addView(row);
+        }
+    }
+
     private void setupMe() {
         LinearLayout guide = mePage.findViewById(R.id.guide_container);
-        for (String[] section : GUIDE) {
-            TextView header = (TextView) getLayoutInflater().inflate(R.layout.item_section_header, guide, false);
-            header.setText(section[0]);
-            guide.addView(header);
-            LinearLayout box = (LinearLayout) getLayoutInflater().inflate(R.layout.item_section, guide, false);
-            boolean numbered = section[0].startsWith("물건을");
-            for (int i = 1; i < section.length; i++) {
-                if (i > 1) Ui.addDivider(box);
-                View row = getLayoutInflater().inflate(R.layout.item_step, box, false);
-                ((TextView) row.findViewById(R.id.step_no)).setText(numbered ? String.valueOf(i) : "·");
-                String text = section[i];
-                int q = text.indexOf("? ");
-                TextView body = row.findViewById(R.id.step_text);
-                if (q > 0) {
-                    // 자주 묻는 질문: 질문은 굵게
-                    android.text.SpannableStringBuilder s = new android.text.SpannableStringBuilder(text.substring(0, q + 1));
-                    s.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, s.length(), 0);
-                    s.setSpan(new android.text.style.ForegroundColorSpan(getColor(R.color.text)), 0, s.length(), 0);
-                    s.append('\n').append(text.substring(q + 2));
-                    body.setText(s);
-                } else {
-                    body.setText(text);
-                }
-                box.addView(row);
-            }
-            guide.addView(box);
+        View top = getLayoutInflater().inflate(R.layout.view_guide, guide, false);
+        guide.addView(top);
+        guideSteps = top.findViewById(R.id.guide_steps);
+        int[] segIds = {R.id.guide_seg0, R.id.guide_seg1, R.id.guide_seg2};
+        for (int i = 0; i < segIds.length; i++) {
+            final int index = i;
+            guideSegs[i] = top.findViewById(segIds[i]);
+            guideSegs[i].setText(GUIDE_TABS[i]);
+            guideSegs[i].setOnClickListener(v -> selectGuide(index));
         }
+        selectGuide(getSharedPreferences("lost_found", MODE_PRIVATE).getInt("guide_tab", 0));
+
+        TextView faqHeader = (TextView) getLayoutInflater().inflate(R.layout.item_section_header, guide, false);
+        faqHeader.setText("자주 묻는 질문");
+        guide.addView(faqHeader);
+        LinearLayout faqBox = (LinearLayout) getLayoutInflater().inflate(R.layout.item_section, guide, false);
+        for (int i = 0; i < FAQ.length; i++) {
+            if (i > 0) Ui.addDivider(faqBox);
+            View row = getLayoutInflater().inflate(R.layout.item_faq, faqBox, false);
+            ((TextView) row.findViewById(R.id.faq_q)).setText(FAQ[i][0]);
+            TextView answer = row.findViewById(R.id.faq_a);
+            answer.setText(FAQ[i][1]);
+            ImageView chev = row.findViewById(R.id.faq_chev);
+            row.findViewById(R.id.faq_head).setOnClickListener(v -> {
+                boolean open = answer.getVisibility() != View.VISIBLE;
+                answer.setVisibility(open ? View.VISIBLE : View.GONE);
+                chev.setRotation(open ? 180 : 0);
+            });
+            faqBox.addView(row);
+        }
+        guide.addView(faqBox);
         mePage.findViewById(R.id.row_nickname).setOnClickListener(v -> editNickname());
         mePage.findViewById(R.id.row_account).setOnClickListener(v -> {
             if (repo.accountEmail() == null && repo.googleEmail() == null && !repo.kakaoLinked()) {

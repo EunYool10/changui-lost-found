@@ -106,4 +106,16 @@
             android:textColor="@color/text3"
             android:textSize="11sp" />
     </LinearLayout>
+
+    <TextView
+        android:id="@+id/msg_masked"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingStart="4dp"
+        android:paddingTop="3dp"
+        android:paddingEnd="4dp"
+        android:text="운영자가 가렸어요"
+        android:textColor="@color/text3"
+        android:textSize="11sp"
+        android:visibility="gone" />
 </LinearLayout>
