@@ -18,6 +18,8 @@ final class Message {
     String image = "";
     long at;
     boolean pending;
+    /** 운영자가 개인정보 같은 부분을 가린 메시지 */
+    boolean masked;
 
     static Message from(DocumentSnapshot d) {
         Message m = new Message();
@@ -29,6 +31,7 @@ final class Message {
         m.image = Report.str(d, "image");
         m.at = Report.millis(d, "at");
         m.pending = d.getMetadata().hasPendingWrites();
+        m.masked = Boolean.TRUE.equals(d.getBoolean("masked"));
         return m;
     }
 
