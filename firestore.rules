@@ -37,7 +37,7 @@ rules_version = '2';
 //   - sender: 보낸 사람 uid / type: 'text' | 'image' | 'meet' | 'notice'
 //   - text: string (0~1000) / image: string (0~600000, JPEG base64)
 //   - at: timestamp (서버 시각)
-//   보낸 사람은 만들기만 가능. 관리자만 내용을 가릴 수 있고, 아무도 지울 수 없음
+//   보낸 사람은 만들기만 가능. 관리자만 내용을 가리거나 메시지를 지울 수 있음
 //
 // Collection: abuseReports/{id}               신고 (누구나 쓰기, 관리자만 읽기·처리)
 //   - reporterUid, targetUid, itemId, chatId, reason, detail, at
@@ -291,7 +291,8 @@ service cloud.firestore {
           && request.resource.data.maskedAt == request.time
           && request.resource.data.maskedBy == request.auth.uid;
 
-        allow delete: if false;
+        // 관리자는 메시지를 지울 수 있습니다.
+        allow delete: if isAdmin();
       }
     }
 

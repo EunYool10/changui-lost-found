@@ -26,12 +26,6 @@
             android:textSize="14sp"
             android:visibility="gone" />
 
-        <LinearLayout
-            android:id="@+id/guide_container"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical" />
-
         <TextView
             style="@style/Text.SectionHeader"
             android:text="내 정보" />
@@ -109,6 +103,14 @@
                 android:textColor="@color/text3"
                 android:textSize="13sp" />
         </LinearLayout>
+
+        <!-- 이용 방법(상황 고르기와 단계) + 자주 묻는 질문: 내 정보 아래 -->
+        <LinearLayout
+            android:id="@+id/guide_container"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:orientation="vertical" />
 
         <TextView
             android:id="@+id/my_items_header"
