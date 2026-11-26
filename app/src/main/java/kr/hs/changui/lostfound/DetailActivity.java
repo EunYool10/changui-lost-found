@@ -234,6 +234,14 @@ public class DetailActivity extends Activity implements Repo.Listener {
             return;
         }
         if (opening) return;
+        String existing = Chat.idFor(report.id, repo.uid());
+        for (Chat c : repo.chats()) {
+            if (c.id.equals(existing)) {
+                openChat(existing);
+                return;
+            }
+        }
+        if (repo.blockedByBan()) return;
         opening = true;
         repo.openChat(report, (chatId, error) -> {
             opening = false;

@@ -200,7 +200,8 @@ public class ChatActivity extends Activity implements Repo.Listener {
 
         // 입력창: 차단되었거나 상대가 나가면 보낼 수 없습니다.
         String closed = null;
-        if (me.equals(chat.blockedBy)) closed = "내가 차단한 대화예요. 메뉴에서 차단을 풀 수 있어요.";
+        if (!repo.bannedReason().isEmpty()) closed = Repo.BANNED_TEXT;
+        else if (me.equals(chat.blockedBy)) closed = "내가 차단한 대화예요. 메뉴에서 차단을 풀 수 있어요.";
         else if (!chat.blockedBy.isEmpty()) closed = "상대가 대화를 차단했어요.";
         else if (chat.otherLeft(me)) closed = "상대가 대화방을 나갔어요.";
         TextView closedView = findViewById(R.id.input_closed);

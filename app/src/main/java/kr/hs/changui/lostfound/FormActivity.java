@@ -484,6 +484,7 @@ public class FormActivity extends Activity {
             r.hasPhoto = false;
         }
 
+        if (isNew && repo.blockedByBan()) return;
         repo.saveItem(r, isNew, photoArg);
         saved = true;
         if (isNew) {
