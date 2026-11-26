@@ -147,7 +147,7 @@ service cloud.firestore {
 
     // 제한을 실제로 적용하는지. 예전 앱이 모두 새 버전으로 바뀐 뒤 true로 켭니다.
     function enforceLimits() {
-      return false;
+      return true;
     }
 
     // kind 기록을 올려야 하는 쓰기인지 (적용 전에는 통과)
