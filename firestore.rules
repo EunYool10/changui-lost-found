@@ -54,6 +54,15 @@ rules_version = '2';
 //   - kind: item(글) · chat(새 대화) · msg(메시지) · pic(사진) · rep(신고)
 //   글·대화·메시지·사진·신고를 만들 때 같은 쓰기에서 이 기록을 올려야 하고, 간격과 하루 횟수를 넘으면 거부됩니다.
 //
+// Collection: config/notice                   앱 맨 위 공지 (관리자만 쓰기)
+//   - text (0~300, 빈 글이면 공지 없음), at, by
+//
+// Collection: pushTokens/{uid}                 휴대폰 알림 주소 (본인만), 알림은 서버가 보냄
+//   - tokens: string 목록 (10개까지), at
+//
+// Collection: inquiries/{id}                   앱 안 문의 (본인·관리자만 읽기)
+//   - uid, name, kind, text (1~1000), at, status ('open' | 'done'), 답하면 answer, answeredAt
+//
 // Collection: consents/{uid}                  가입·첫 로그인 때 동의한 약관 버전 (본인·관리자만 읽기)
 //   - terms, privacy: 약관 버전(시행일), age14: 만 14세 이상 확인, method: email|google|kakao, at
 //
@@ -234,6 +243,13 @@ service cloud.firestore {
         && isValidItem(request.resource.data)
         && (request.resource.data.ownerName == resource.data.ownerName || nameAllowed(request.resource.data.ownerName))
         && areImmutableFieldsUnchanged(['ownerUid', 'kind', 'createdAt']);
+
+      // 관리자는 오래된 글을 '해결됨'으로 표시할 수 있습니다. (상태만)
+      allow update: if isAdmin()
+        && changedKeys().hasOnly(['status', 'resolvedAt', 'updatedAt'])
+        && request.resource.data.status in ['open', 'resolved']
+        && request.resource.data.resolvedAt is int
+        && request.resource.data.updatedAt == request.time;
 
       allow delete: if isOwner(resource.data.ownerUid) || isAdmin();
 
@@ -443,12 +459,13 @@ service cloud.firestore {
       allow create, update: if isOwner(uid)
         && request.resource.data.keys().hasOnly(['itemAt', 'itemWin', 'itemN', 'chatAt', 'chatWin', 'chatN',
                                                  'msgAt', 'msgWin', 'msgN', 'picAt', 'picWin', 'picN',
-                                                 'repAt', 'repWin', 'repN'])
+                                                 'repAt', 'repWin', 'repN', 'inqAt', 'inqWin', 'inqN'])
         && limitStep('item', duration.value(30, 's'), 10)
         && limitStep('chat', duration.value(5, 's'), 30)
         && limitStep('msg', duration.value(0, 's'), 500)
         && limitStep('pic', duration.value(10, 's'), 30)
-        && limitStep('rep', duration.value(10, 's'), 20);
+        && limitStep('rep', duration.value(10, 's'), 20)
+        && limitStep('inq', duration.value(30, 's'), 5);
     }
 
     match /stats/{statId} {
@@ -462,6 +479,53 @@ service cloud.firestore {
              && request.resource.data.get('n', 0) == before().get('n', 0) + 1 && request.resource.data.get('n', 0) <= 200)
             || ((before().get('win', null) == null || request.time > before().get('win', null) + duration.value(1, 'd'))
                 && request.resource.data.get('win', null) == request.time && request.resource.data.get('n', 0) == 1));
+    }
+
+    // ---------- 공지 ----------
+
+    match /config/{docId} {
+      allow get: if isAuthenticated() && docId == 'notice';
+      allow create, update: if isAdmin()
+        && docId == 'notice'
+        && request.resource.data.keys().hasAll(['text', 'at', 'by'])
+        && request.resource.data.keys().hasOnly(['text', 'at', 'by'])
+        && str(request.resource.data.text, 0, 300)
+        && request.resource.data.at == request.time
+        && request.resource.data.by == request.auth.uid;
+    }
+
+    // ---------- 알림 주소 ----------
+
+    match /pushTokens/{uid} {
+      allow get, delete: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['tokens', 'at'])
+        && request.resource.data.tokens is list
+        && request.resource.data.tokens.size() <= 10
+        && request.resource.data.at == request.time;
+    }
+
+    // ---------- 문의 ----------
+
+    match /inquiries/{inquiryId} {
+      allow get, list: if isAuthenticated() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isAuthenticated()
+        && request.resource.data.keys().hasAll(['uid', 'name', 'kind', 'text', 'at', 'status'])
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'kind', 'text', 'at', 'status'])
+        && request.resource.data.uid == request.auth.uid
+        && str(request.resource.data.name, 1, 12)
+        && request.resource.data.kind in ['질문', '계정 삭제 요청', '신고·제한 관련', '기타']
+        && str(request.resource.data.text, 1, 1000)
+        && request.resource.data.status == 'open'
+        && request.resource.data.at == request.time
+        && limited('inq');
+      // 관리자는 답변과 처리 상태만 씁니다.
+      allow update: if isAdmin()
+        && changedKeys().hasOnly(['status', 'answer', 'answeredAt'])
+        && request.resource.data.status in ['open', 'done']
+        && str(request.resource.data.get('answer', ''), 0, 1000)
+        && request.resource.data.answeredAt == request.time;
+      allow delete: if isAdmin() || (isAuthenticated() && resource.data.uid == request.auth.uid);
     }
 
     // ---------- 약관 동의 기록 ----------
