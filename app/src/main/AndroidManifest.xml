@@ -4,6 +4,8 @@
     <!-- 물건 목록과 채팅을 서버와 주고받습니다. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- 새 메시지·비슷한 물건·문의 답변 알림 (사용자가 켰을 때만) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- 카카오톡 앱으로 로그인할 수 있는지 확인 -->
     <queries>
@@ -50,6 +52,30 @@
             android:exported="false"
             android:theme="@style/Theme.LostFound.Modal"
             android:windowSoftInputMode="adjustResize|stateHidden" />
+
+        <activity
+            android:name=".InquiryActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize|stateHidden" />
+
+        <!-- 알림 받기 -->
+        <service
+            android:name=".PushService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_notify" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/accent" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="chat" />
 
         <!-- 카카오 계정 로그인이 끝나면 돌아오는 곳 -->
         <activity

@@ -112,15 +112,46 @@ public class MainActivity extends Activity implements Repo.Listener {
             tab = getIntent().getIntExtra(EXTRA_TAB, TAB_HOME);
         }
         selectTab(tab);
+        findViewById(R.id.notice_bar).setOnClickListener(v -> showNotice());
         // 처음 설치해 열었으면 로그인 창을 한 번 보여 줍니다. 로그인 없이 시작해도 됩니다.
         if (savedInstanceState == null && repo.takeFirstRunLogin()) LoginActivity.openFirst(this);
-        else if (savedInstanceState == null) checkUpdate();
+        else if (savedInstanceState == null && !openFromNotification(getIntent())) checkUpdate();
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (intent.hasExtra(EXTRA_TAB)) selectTab(intent.getIntExtra(EXTRA_TAB, TAB_HOME));
+        openFromNotification(intent);
+    }
+
+    /** 알림을 눌러 들어왔으면 그 대화방·글·문의를 엽니다. */
+    private boolean openFromNotification(Intent intent) {
+        String type = intent.getStringExtra(PushService.EXTRA_TYPE);
+        if (type == null) return false;
+        String chatId = intent.getStringExtra(PushService.EXTRA_CHAT_ID);
+        String itemId = intent.getStringExtra(PushService.EXTRA_ITEM_ID);
+        // 같은 알림을 화면을 돌릴 때 다시 열지 않게 지웁니다.
+        intent.removeExtra(PushService.EXTRA_TYPE);
+        if ("chat".equals(type) && chatId != null && !chatId.isEmpty()) {
+            selectTab(TAB_CHATS);
+            startActivity(new Intent(this, ChatActivity.class).putExtra(ChatActivity.EXTRA_CHAT, chatId));
+        } else if ("item".equals(type) && itemId != null && !itemId.isEmpty()) {
+            openDetail(itemId);
+        } else if ("inquiry".equals(type)) {
+            selectTab(TAB_ME);
+            startActivity(new Intent(this, InquiryActivity.class));
+        } else {
+            return false;
+        }
+        return true;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        Push.onResult(this, requestCode, grantResults);
+        renderMe();
     }
 
     @Override
@@ -152,6 +183,7 @@ public class MainActivity extends Activity implements Repo.Listener {
     }
 
     private void render() {
+        renderNotice();
         renderHome();
         foundPage.refresh();
         lostPage.refresh();
@@ -238,6 +270,28 @@ public class MainActivity extends Activity implements Repo.Listener {
         else super.onBackPressed();
     }
 
+    // ---- 공지 ----
+
+    /** 읽지 않은 공지가 있으면 위쪽에 '새 공지가 있어요'를 보여 줍니다. */
+    private void renderNotice() {
+        boolean show = repo.hasNewNotice();
+        findViewById(R.id.notice_bar).setVisibility(show ? View.VISIBLE : View.GONE);
+        findViewById(R.id.notice_divider).setVisibility(show ? View.VISIBLE : View.GONE);
+    }
+
+    /** 공지 전체를 창으로 보여 주고 읽음으로 표시합니다. */
+    private void showNotice() {
+        String text = repo.notice();
+        if (text.isEmpty() || isFinishing()) return;
+        long at = repo.noticeAt();
+        new AlertDialog.Builder(this)
+                .setTitle("공지")
+                .setMessage(at > 0 ? text + "\n\n" + Dates.brief(at) + " 올림" : text)
+                .setPositiveButton("확인", null)
+                .show();
+        repo.markNoticeSeen();
+    }
+
     // ---- 홈 ----
 
     private void setupHome() {
@@ -262,7 +316,32 @@ public class MainActivity extends Activity implements Repo.Listener {
         ((TextView) homePage.findViewById(id).findViewById(R.id.menu_sub)).setText(text);
     }
 
+    /** 올린 지 30일이 지났는데 아직 찾는 중/보관 중인 내 글이 있으면 정리를 권합니다. */
+    private void renderOldCard() {
+        View card = homePage.findViewById(R.id.old_card);
+        Report r = repo.oldOwnItem();
+        card.setVisibility(r == null ? View.GONE : View.VISIBLE);
+        if (r == null) return;
+        long days = (System.currentTimeMillis() - r.createdAt) / 86_400_000L;
+        ((TextView) homePage.findViewById(R.id.old_title)).setText("'" + r.name + "' 글을 올린 지 " + days + "일이 지났어요.");
+        ((TextView) homePage.findViewById(R.id.old_sub)).setText(r.isLost()
+                ? "물건을 찾았나요? 찾았으면 표시해 주세요."
+                : "주인에게 돌려줬나요? 돌려줬으면 표시해 주세요.");
+        android.widget.Button done = homePage.findViewById(R.id.old_done);
+        done.setText(r.isLost() ? "찾았어요" : "돌려줬어요");
+        done.setOnClickListener(v -> {
+            repo.setResolved(r, true);
+            Ui.toast(this, r.isLost() ? "찾음으로 표시했어요." : "돌려줌으로 표시했어요.");
+        });
+        homePage.findViewById(R.id.old_later).setOnClickListener(v -> {
+            repo.snoozeOld(r);
+            Ui.toast(this, "2주 뒤에 다시 물어볼게요.");
+        });
+        card.setOnClickListener(v -> openDetail(r.id));
+    }
+
     private void renderHome() {
+        renderOldCard();
         boolean loaded = repo.itemsLoaded();
         setMenuSub(R.id.menu_found, loaded
                 ? "주인을 기다리는 습득물 " + repo.count(Report.FOUND, false) + "건" : "주인을 기다리는 습득물");
@@ -406,11 +485,22 @@ public class MainActivity extends Activity implements Repo.Listener {
         mePage.findViewById(R.id.row_terms).setOnClickListener(v -> Legal.show(this, Legal.TERMS));
         mePage.findViewById(R.id.row_privacy).setOnClickListener(v -> Legal.show(this, Legal.PRIVACY));
         mePage.findViewById(R.id.row_admin).setOnClickListener(v -> Ui.openUrl(this, Repo.ADMIN_URL));
+        mePage.findViewById(R.id.row_notify).setOnClickListener(v -> Push.toggle(this));
+        mePage.findViewById(R.id.row_notice).setOnClickListener(v -> showNotice());
+        mePage.findViewById(R.id.row_inquiry).setOnClickListener(v -> startActivity(new Intent(this, InquiryActivity.class)));
+        mePage.findViewById(R.id.row_delete_account).setOnClickListener(v -> askDeleteAccount());
         ((TextView) mePage.findViewById(R.id.version_value)).setText(versionName());
     }
 
     private void renderMe() {
         ((TextView) mePage.findViewById(R.id.nickname_value)).setText(repo.nickname());
+        ((TextView) mePage.findViewById(R.id.notify_value)).setText(Push.status(this));
+        boolean notice = !repo.notice().isEmpty();
+        mePage.findViewById(R.id.row_notice).setVisibility(notice ? View.VISIBLE : View.GONE);
+        mePage.findViewById(R.id.divider_notice).setVisibility(notice ? View.VISIBLE : View.GONE);
+        TextView noticeValue = mePage.findViewById(R.id.notice_value);
+        noticeValue.setText(repo.hasNewNotice() ? "새 공지" : repo.noticeAt() > 0 ? Dates.brief(repo.noticeAt()) : "");
+        noticeValue.setTextColor(getColor(repo.hasNewNotice() ? R.color.accent : R.color.text3));
         // 이용 제한 안내와 관리자 메뉴
         TextView ban = mePage.findViewById(R.id.ban_note);
         String reason = repo.bannedReason();
@@ -525,6 +615,30 @@ public class MainActivity extends Activity implements Repo.Listener {
                 .setPositiveButton("로그아웃", (d, w) -> {
                     repo.signOut();
                     Ui.toast(this, "로그아웃했어요.");
+                })
+                .setNegativeButton("취소", null)
+                .show();
+    }
+
+    private boolean deleting;
+
+    /** 계정 삭제: 서버가 글·사진·보낸 메시지·문의와 계정을 지웁니다. */
+    private void askDeleteAccount() {
+        if (deleting) {
+            Ui.toast(this, "삭제하는 중이에요. 잠시만 기다려 주세요.");
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("계정을 삭제할까요?")
+                .setMessage("올린 글과 사진, 보낸 메시지, 문의가 모두 지워지고 되돌릴 수 없어요. 대화방에는 '탈퇴한 사용자'로 남아요. 삭제한 뒤에는 새 익명 계정으로 바뀌어요.")
+                .setPositiveButton("삭제", (d, w) -> {
+                    deleting = true;
+                    Ui.toast(this, "삭제하는 중이에요. 처음에는 30초쯤 걸릴 수 있어요.");
+                    repo.deleteAccount((ok, e) -> {
+                        deleting = false;
+                        Ui.toast(this, Boolean.TRUE.equals(ok) ? "계정을 삭제했어요." : e);
+                        if (Boolean.TRUE.equals(ok)) selectTab(TAB_HOME);
+                    });
                 })
                 .setNegativeButton("취소", null)
                 .show();

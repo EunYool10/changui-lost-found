@@ -49,7 +49,14 @@ public class DetailActivity extends Activity implements Repo.Listener {
 
         if (savedInstanceState == null && getIntent().getBooleanExtra(EXTRA_JUST_SAVED, false)) {
             Ui.toast(this, "올렸어요. 이제 다른 학생도 볼 수 있어요.");
+            Push.offer(this, "내 글과 비슷한 물건이 올라오거나 누가 채팅을 보내면 알림으로 알려 드릴 수 있어요.");
         }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        Push.onResult(this, requestCode, grantResults);
     }
 
     @Override

@@ -39,6 +39,8 @@ import java.util.List;
 /** 물건을 두고 두 사람이 나누는 채팅. 오른쪽 위 메뉴에서 사진 모아보기, 약속 잡기, 신고, 차단, 나가기 */
 public class ChatActivity extends Activity implements Repo.Listener {
     static final String EXTRA_CHAT = "chat";
+    /** 지금 화면에 열려 있는 대화방. 이 대화의 알림은 띄우지 않습니다. */
+    static volatile String openChatId;
     private static final int REQ_CAMERA = 11;
     private static final int REQ_GALLERY = 12;
     private static final int MAX_CHAT_PHOTO_CHARS = 600_000;
@@ -112,6 +114,8 @@ public class ChatActivity extends Activity implements Repo.Listener {
     protected void onStart() {
         super.onStart();
         repo.addListener(this);
+        openChatId = chatId;
+        PushService.cancel(this, chatId);
         chatReg = repo.chatRef(chatId).addSnapshotListener((d, e) -> {
             if (d == null || !d.exists()) return;
             chat = Chat.from(d);
@@ -143,6 +147,7 @@ public class ChatActivity extends Activity implements Repo.Listener {
 
     @Override
     protected void onStop() {
+        if (chatId != null && chatId.equals(openChatId)) openChatId = null;
         if (chatReg != null) chatReg.remove();
         if (messagesReg != null) messagesReg.remove();
         chatReg = null;
@@ -249,6 +254,13 @@ public class ChatActivity extends Activity implements Repo.Listener {
         if (!repo.send(chat, Message.TEXT, text, "")) return;
         input.setText("");
         list.post(() -> list.setSelection(list.getCount() - 1));
+        Push.offer(this, "상대가 답장하면 알림으로 알려 드릴 수 있어요.");
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        Push.onResult(this, requestCode, grantResults);
     }
 
     private void choosePhoto() {

@@ -122,6 +122,13 @@ final class Repo {
             chats = new ArrayList<>();
             listenChats();
         }
+        if (noticeReg == null) listenNotice();
+        if (pushEnabled()) {
+            if (pushToken == null) {
+                com.google.firebase.messaging.FirebaseMessaging.getInstance().getToken()
+                        .addOnSuccessListener(this::onPushToken);
+            } else savePushToken();
+        }
         notifyListeners();
     }
 
@@ -178,7 +185,8 @@ final class Repo {
 
     void signOut() {
         prefs.edit().remove("kakao_uid").apply();
-        auth.signOut();
+        // 로그아웃한 계정의 알림이 이 휴대폰에 오지 않게 알림 주소를 먼저 지웁니다.
+        dropPushToken(auth::signOut);
     }
 
     // ---- 카카오 로그인 (server/ 의 로그인 서버를 거칩니다) ----
@@ -235,6 +243,244 @@ final class Repo {
                         .addOnFailureListener(e -> cb.done(null, "로그인하지 못했어요."));
             });
         }).start());
+    }
+
+    // ---- 서버 호출 (server/): 알림 보내기, 계정 삭제 ----
+
+    /** 로그인 토큰을 붙여 서버를 부릅니다. cb는 화면 스레드에서 불립니다. */
+    void callServer(String path, JSONObject body, Callback<JSONObject> cb) {
+        FirebaseUser u = auth.getCurrentUser();
+        String base = app.getString(R.string.auth_server_url);
+        if (u == null || base.isEmpty()) {
+            if (cb != null) cb.done(null, "서버에 연결하지 못했어요.");
+            return;
+        }
+        android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+        u.getIdToken(false).addOnCompleteListener(t -> {
+            String token = t.isSuccessful() && t.getResult() != null ? t.getResult().getToken() : null;
+            if (token == null) {
+                if (cb != null) cb.done(null, "서버에 연결하지 못했어요.");
+                return;
+            }
+            new Thread(() -> {
+                JSONObject reply = null;
+                try {
+                    JSONObject b = body == null ? new JSONObject() : new JSONObject(body.toString());
+                    b.put("idToken", token);
+                    reply = postJson(base + path, b);
+                } catch (Exception ignored) {
+                    // 아래에서 실패로 알립니다.
+                }
+                JSONObject r = reply;
+                if (cb != null) main.post(() -> cb.done(r, r == null ? "서버에 연결하지 못했어요." : null));
+            }).start();
+        });
+    }
+
+    /** 새 메시지나 새 글을 상대·비슷한 글 주인에게 알려 달라고 서버에 부탁합니다. 실패해도 괜찮습니다. */
+    private void notifyServer(String path, String key, String id) {
+        try {
+            callServer(path, new JSONObject().put(key, id), null);
+        } catch (JSONException ignored) {
+            // 문자열만 넣으므로 생기지 않습니다.
+        }
+    }
+
+    /** 계정 삭제: 서버가 글·사진·보낸 메시지·문의·알림 주소와 계정을 지운 뒤, 이 휴대폰에서도 로그아웃합니다. */
+    void deleteAccount(Callback<Boolean> cb) {
+        callServer("/account/delete", null, (r, e) -> {
+            if (r == null || !r.optBoolean("ok")) {
+                cb.done(false, "삭제하지 못했어요. 잠시 뒤 다시 해 주세요.");
+                return;
+            }
+            prefs.edit().remove("kakao_uid").remove("last_login").putBoolean("push_on", false).apply();
+            try {
+                com.google.firebase.messaging.FirebaseMessaging.getInstance().deleteToken();
+            } catch (Exception ignored) {
+                // 알림 주소는 서버에서 이미 지웠습니다.
+            }
+            pushToken = null;
+            auth.signOut();
+            cb.done(true, null);
+        });
+    }
+
+    // ---- 알림 (사용자가 켰을 때만 이 휴대폰의 알림 주소를 pushTokens/{uid}에 저장) ----
+
+    private String pushToken;
+    /** 알림 주소를 저장해 둔 계정 */
+    private String pushSavedFor;
+
+    boolean pushEnabled() {
+        return prefs.getBoolean("push_on", false);
+    }
+
+    /** 알림 켜기를 물어봤는지 (한 번만 물어봅니다) */
+    boolean pushAsked() {
+        return prefs.getBoolean("push_asked", false);
+    }
+
+    void setPushAsked() {
+        prefs.edit().putBoolean("push_asked", true).apply();
+    }
+
+    void setPushEnabled(boolean on) {
+        prefs.edit().putBoolean("push_on", on).putBoolean("push_asked", true).apply();
+        if (on) {
+            com.google.firebase.messaging.FirebaseMessaging.getInstance().getToken()
+                    .addOnSuccessListener(this::onPushToken);
+        } else {
+            dropPushToken(() -> {
+                try {
+                    com.google.firebase.messaging.FirebaseMessaging.getInstance().deleteToken();
+                } catch (Exception ignored) {
+                    // 다음에 켜면 새 주소를 받습니다.
+                }
+                pushToken = null;
+            });
+        }
+        notifyListeners();
+    }
+
+    /** 새 알림 주소를 받았거나 계정이 바뀌었을 때 지금 계정에 저장합니다. */
+    void onPushToken(String token) {
+        if (token == null || token.isEmpty()) return;
+        pushToken = token;
+        savePushToken();
+    }
+
+    private void savePushToken() {
+        String me = uid();
+        if (!pushEnabled() || pushToken == null || me == null) return;
+        if (me.equals(pushSavedFor)) return;
+        Map<String, Object> m = new HashMap<>();
+        m.put("tokens", FieldValue.arrayUnion(pushToken));
+        m.put("at", FieldValue.serverTimestamp());
+        pushSavedFor = me;
+        db.collection("pushTokens").document(me).set(m, SetOptions.merge())
+                .addOnFailureListener(e -> {
+                    if (me.equals(pushSavedFor)) pushSavedFor = null;
+                });
+    }
+
+    /** 지금 계정에서 이 휴대폰의 알림 주소를 지운 뒤 then을 부릅니다. (3초 안에 안 끝나면 그냥 진행) */
+    private void dropPushToken(Runnable then) {
+        String me = uid();
+        String token = pushToken;
+        pushSavedFor = null;
+        if (me == null || token == null) {
+            then.run();
+            return;
+        }
+        boolean[] done = {false};
+        Runnable once = () -> {
+            if (done[0]) return;
+            done[0] = true;
+            then.run();
+        };
+        android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+        main.postDelayed(once, 3000);
+        db.collection("pushTokens").document(me).update("tokens", FieldValue.arrayRemove(token))
+                .addOnCompleteListener(t -> main.post(once));
+    }
+
+    // ---- 공지 (config/notice, 관리자 페이지에서 올림) ----
+
+    private ListenerRegistration noticeReg;
+    private String noticeText = "";
+    private long noticeAt;
+
+    private void listenNotice() {
+        noticeReg = db.collection("config").document("notice").addSnapshotListener((d, e) -> {
+            if (e != null || d == null) {
+                if (noticeReg != null) noticeReg.remove();
+                noticeReg = null;
+                return;
+            }
+            String text = d.exists() ? d.getString("text") : null;
+            Timestamp at = d.exists() ? d.getTimestamp("at", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) : null;
+            noticeText = text == null ? "" : text.trim();
+            noticeAt = at == null ? 0 : at.toDate().getTime();
+            notifyListeners();
+        });
+    }
+
+    /** 올라와 있는 공지. 없으면 빈 문자열 */
+    String notice() {
+        return noticeText;
+    }
+
+    long noticeAt() {
+        return noticeAt;
+    }
+
+    /** 아직 읽지 않은 새 공지가 있는지 */
+    boolean hasNewNotice() {
+        return !noticeText.isEmpty() && prefs.getLong("notice_seen", -1) != noticeAt;
+    }
+
+    void markNoticeSeen() {
+        if (prefs.getLong("notice_seen", -1) == noticeAt) return;
+        prefs.edit().putLong("notice_seen", noticeAt).apply();
+        notifyListeners();
+    }
+
+    // ---- 문의하기 ----
+
+    static final String[] INQUIRY_KINDS = {"질문", "계정 삭제 요청", "신고·제한 관련", "기타"};
+
+    Query myInquiries() {
+        return db.collection("inquiries").whereEqualTo("uid", uid());
+    }
+
+    /** 문의를 보냅니다. 도배 방지 한도에 걸리면 알리고 false */
+    boolean sendInquiry(String kind, String text) {
+        if (uid() == null) {
+            fail("서버에 연결하는 중이에요. 잠시 뒤 다시 눌러 주세요.");
+            return false;
+        }
+        Map<String, Object> lim;
+        try {
+            lim = limitUpdate("inq");
+        } catch (LimitException e) {
+            fail(e.getMessage());
+            return false;
+        }
+        Map<String, Object> m = new HashMap<>();
+        m.put("uid", uid());
+        m.put("name", nickname());
+        m.put("kind", kind);
+        m.put("text", text);
+        m.put("at", FieldValue.serverTimestamp());
+        m.put("status", "open");
+        WriteBatch batch = db.batch();
+        batch.set(db.collection("inquiries").document(), m);
+        batch.set(limitsRef(), lim, SetOptions.merge());
+        batch.commit().addOnFailureListener(e -> fail("보내지 못했어요. 다시 시도해 주세요."));
+        return true;
+    }
+
+    // ---- 오래된 내 글 확인 (30일) ----
+
+    static final int OLD_DAYS = 30;
+
+    /** 올린 지 30일이 지났는데 아직 '찾는 중/보관 중'인 내 글. 없으면 null */
+    Report oldOwnItem() {
+        String me = uid();
+        long now = System.currentTimeMillis();
+        for (Report r : items) {
+            if (!r.isMine(me) || r.isResolved() || r.createdAt <= 0) continue;
+            if (now - r.createdAt <= OLD_DAYS * DAY_MS) continue;
+            if (prefs.getLong("old_" + r.id, 0) > now) continue;
+            return r;
+        }
+        return null;
+    }
+
+    /** '아직이에요'를 누르면 2주 뒤에 다시 물어봅니다. */
+    void snoozeOld(Report r) {
+        prefs.edit().putLong("old_" + r.id, System.currentTimeMillis() + 14 * DAY_MS).apply();
+        notifyListeners();
     }
 
     private static JSONObject postJson(String url, JSONObject body) throws Exception {
@@ -426,6 +672,7 @@ final class Repo {
         whenSignedIn(() -> {
             if (itemsReg == null) listenItems();
             if (chatsReg == null) listenChats();
+            if (noticeReg == null) listenNotice();
         });
     }
 
@@ -566,7 +813,10 @@ final class Repo {
                     if (isNew) tx.set(ref, m);
                     else tx.update(ref, m);
                     tx.set(photoRef, p);
-                }, cb);
+                }, (ok, err) -> {
+                    if (isNew && Boolean.TRUE.equals(ok)) notifyServer("/notify/item", "itemId", r.id);
+                    cb.done(ok, err);
+                });
                 return;
             }
             WriteBatch batch = db.batch();
@@ -574,7 +824,11 @@ final class Repo {
             else batch.update(ref, m);
             if (photo != null) batch.delete(photoRef);
             if (lim != null) batch.set(limitsRef(), lim, SetOptions.merge());
-            batch.commit().addOnFailureListener(e -> fail("저장하지 못했어요. 다시 시도해 주세요."));
+            batch.commit()
+                    .addOnSuccessListener(x -> {
+                        if (isNew) notifyServer("/notify/item", "itemId", r.id);
+                    })
+                    .addOnFailureListener(e -> fail("저장하지 못했어요. 다시 시도해 주세요."));
             cb.done(true, null);
         });
     }
@@ -784,6 +1038,7 @@ final class Repo {
                 tx.update(ref, update);
             }, (ok, err) -> {
                 if (!Boolean.TRUE.equals(ok)) fail(err != null ? err : "사진을 보내지 못했어요.");
+                else notifyServer("/notify/message", "chatId", chat.id);
             });
             return true;
         }
@@ -791,7 +1046,9 @@ final class Repo {
         batch.set(msgRef, msg);
         batch.update(ref, update);
         batch.set(limitsRef(), lim, SetOptions.merge());
-        batch.commit().addOnFailureListener(e -> fail("메시지를 보내지 못했어요."));
+        batch.commit()
+                .addOnSuccessListener(x -> notifyServer("/notify/message", "chatId", chat.id))
+                .addOnFailureListener(e -> fail("메시지를 보내지 못했어요."));
         return true;
     }
 
@@ -943,6 +1200,7 @@ final class Repo {
         LIMITS.put("msg", new Object[] {0L, 500, "", "메시지는 하루에 500개까지 보낼 수 있어요."});
         LIMITS.put("pic", new Object[] {10_000L, 30, "사진은 10초에 한 장씩 올릴 수 있어요.", "사진은 하루에 30장까지 올릴 수 있어요."});
         LIMITS.put("rep", new Object[] {10_000L, 20, "신고는 10초에 한 번 할 수 있어요.", "신고는 하루에 20번까지 할 수 있어요."});
+        LIMITS.put("inq", new Object[] {30_000L, 5, "문의는 30초에 한 번 보낼 수 있어요.", "문의는 하루에 5번까지 보낼 수 있어요."});
     }
 
     private static long ms(Object v) {
