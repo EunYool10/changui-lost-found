@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/surface"
+    android:orientation="vertical">
+
+    <include layout="@layout/app_bar" />
+
+    <View style="@style/Divider" />
+
+    <ScrollView
+        android:id="@+id/scroll"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:background="@color/bg"
+        android:fillViewport="true">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingBottom="24dp">
+
+            <TextView
+                style="@style/Text.SectionHeader"
+                android:text="새 문의" />
+
+            <LinearLayout
+                style="@style/Section"
+                android:paddingStart="16dp"
+                android:paddingTop="16dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="16dp">
+
+                <TextView
+                    style="@style/Text.Label"
+                    android:text="종류" />
+
+                <TextView
+                    android:id="@+id/inq_kind"
+                    style="@style/Input.Select" />
+
+                <TextView
+                    style="@style/Text.Label"
+                    android:layout_marginTop="18dp"
+                    android:text="내용" />
+
+                <EditText
+                    android:id="@+id/inq_text"
+                    style="@style/Input"
+                    android:gravity="top|start"
+                    android:hint="궁금한 점이나 요청을 적어 주세요. 전화번호 같은 개인정보는 적지 마세요."
+                    android:importantForAutofill="no"
+                    android:inputType="textMultiLine"
+                    android:lineSpacingExtra="3dp"
+                    android:maxLength="1000"
+                    android:minLines="5" />
+
+                <TextView
+                    style="@style/Text.Caption"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:text="문의는 운영자만 볼 수 있어요. 답변은 이 화면에서 볼 수 있고, 알림을 켜 두면 답변이 올 때 알려 드려요." />
+
+                <Button
+                    android:id="@+id/inq_send"
+                    style="@style/Button.Primary"
+                    android:layout_width="match_parent"
+                    android:layout_marginTop="14dp"
+                    android:text="보내기" />
+            </LinearLayout>
+
+            <TextView
+                style="@style/Text.SectionHeader"
+                android:text="내 문의" />
+
+            <LinearLayout
+                android:id="@+id/inq_list"
+                style="@style/Section"
+                android:paddingTop="1px"
+                android:paddingBottom="1px" />
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

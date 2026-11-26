@@ -10,6 +10,59 @@
 
     <View style="@style/Divider" />
 
+    <!-- 새 공지 알림 줄: 누르면 공지 창이 열리고, 읽으면 다음 공지 때까지 숨겨요 -->
+    <LinearLayout
+        android:id="@+id/notice_bar"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:background="@drawable/bg_notice_bar"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="16dp"
+        android:paddingEnd="12dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_megaphone"
+            android:tint="@color/accent" />
+
+        <TextView
+            android:id="@+id/notice_text"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:layout_weight="1"
+            android:accessibilityLiveRegion="polite"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:maxLines="1"
+            android:text="새 공지가 있어요"
+            android:textColor="@color/text"
+            android:textSize="14sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:importantForAccessibility="no"
+            android:text="보기"
+            android:textColor="@color/accent"
+            android:textSize="14sp" />
+
+        <ImageView
+            style="@style/Chevron"
+            android:tint="@color/accent" />
+    </LinearLayout>
+
+    <View
+        android:id="@+id/notice_divider"
+        style="@style/Divider"
+        android:visibility="gone" />
+
     <FrameLayout
         android:id="@+id/pages"
         android:layout_width="match_parent"

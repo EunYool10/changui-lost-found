@@ -50,6 +50,59 @@
                 android:src="@drawable/ill_wallet" />
         </LinearLayout>
 
+        <!-- 올린 지 30일이 지난 내 글 확인 -->
+        <LinearLayout
+            android:id="@+id/old_card"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="16dp"
+            android:layout_marginTop="16dp"
+            android:layout_marginEnd="16dp"
+            android:background="@drawable/bg_old_card"
+            android:orientation="vertical"
+            android:padding="16dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/old_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:lineBreakWordStyle="phrase"
+                android:textColor="@color/text"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/old_sub"
+                style="@style/Text.Caption"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/old_done"
+                    style="@style/Button.Primary"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_marginEnd="8dp"
+                    android:layout_weight="1" />
+
+                <Button
+                    android:id="@+id/old_later"
+                    style="@style/Button.Secondary"
+                    android:layout_width="0dp"
+                    android:layout_height="44dp"
+                    android:layout_weight="1"
+                    android:text="아직이에요" />
+            </LinearLayout>
+        </LinearLayout>
+
         <!-- 메뉴 -->
         <LinearLayout
             android:layout_width="match_parent"

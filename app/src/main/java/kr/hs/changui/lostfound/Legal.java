@@ -22,7 +22,7 @@ import java.nio.charset.StandardCharsets;
  */
 final class Legal {
     /** 약관 버전 (시행일). 글을 바꾸면 함께 바꿉니다. */
-    static final String VERSION = "2026-11-27";
+    static final String VERSION = "2026-12-04";
     static final String TERMS = "terms";
     static final String PRIVACY = "privacy";
 

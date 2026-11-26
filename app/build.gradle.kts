@@ -25,8 +25,8 @@ android {
         applicationId = "kr.hs.changui.lostfound"
         minSdk = 23
         targetSdk = 36
-        versionCode = 10
-        versionName = "2.0.8"
+        versionCode = 11
+        versionName = "2.0.9"
         manifestPlaceholders["kakaoScheme"] = if (kakaoNativeAppKey.isEmpty()) "kakaonotset" else "kakao$kakaoNativeAppKey"
         resValue("string", "kakao_native_app_key", kakaoNativeAppKey)
         resValue("string", "auth_server_url", authServerUrl)
@@ -68,6 +68,8 @@ dependencies {
     implementation(platform("com.google.firebase:firebase-bom:34.15.0"))
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-firestore")
+    // 새 메시지·비슷한 물건·문의 답변 알림
+    implementation("com.google.firebase:firebase-messaging")
     // 선택형 Google 로그인 (Credential Manager)
     implementation("androidx.credentials:credentials:1.5.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.5.0")

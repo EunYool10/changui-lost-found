@@ -10,6 +10,7 @@ public class LostFoundApp extends Application {
         super.onCreate();
         String kakaoKey = getString(R.string.kakao_native_app_key);
         if (!kakaoKey.isEmpty()) KakaoSdk.init(this, kakaoKey);
+        PushService.createChannels(this);
     }
 
     static boolean kakaoReady(android.content.Context c) {

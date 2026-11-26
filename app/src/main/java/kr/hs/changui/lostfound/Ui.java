@@ -225,6 +225,8 @@ final class Ui {
 
     // ---- 공유 ----
 
+    static final String SHARE_BASE = "https://eunyool10.github.io/changui-lost-found/app/";
+
     static String shareText(Report r) {
         StringBuilder s = new StringBuilder();
         s.append("[창의경영고 분실물 센터] ").append(r.kindLabel()).append(r.isLost() ? " 신고" : " 등록").append('\n');
@@ -236,6 +238,8 @@ final class Ui {
         line(s, "특징", r.detail);
         line(s, "상태", r.statusLabel());
         line(s, "올린 사람", r.ownerName);
+        // 웹과 같은 깃허브 주소. 메신저에서 미리보기 카드가 보이고, 누르면 웹에서 이 글이 열려요.
+        s.append(SHARE_BASE).append("#/item/").append(r.id);
         return s.toString().trim();
     }
 
