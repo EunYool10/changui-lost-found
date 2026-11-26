@@ -72,6 +72,8 @@ public class LoginActivity extends Activity {
     private TextView done;
     private Button main;
     private boolean finished;
+    private android.widget.CheckBox consentAll;
+    private android.widget.CheckBox[] consents;
     private boolean busy;
     /** 앱을 처음 열었을 때 띄운 창이면 환영 문구와 '로그인 없이 시작하기'를 보여 줍니다. */
     private boolean first;
@@ -135,6 +137,7 @@ public class LoginActivity extends Activity {
         findViewById(R.id.btn_google).setOnClickListener(v -> googleLogin());
         findViewById(R.id.btn_kakao).setOnClickListener(v -> kakaoLogin());
         findViewById(R.id.btn_forgot).setOnClickListener(v -> setMode(RESET));
+        setupConsent();
         findViewById(R.id.bottom_link).setOnClickListener(v -> {
             if (LOGIN.equals(mode)) setMode(SIGNUP);
             else if (SIGNUP.equals(mode) || RESET.equals(mode)) setMode(LOGIN);
@@ -212,6 +215,12 @@ public class LoginActivity extends Activity {
         main.setEnabled(true);
         findViewById(R.id.btn_forgot).setVisibility(login ? View.VISIBLE : View.GONE);
         findViewById(R.id.sns_group).setVisibility(login ? View.VISIBLE : View.GONE);
+        findViewById(R.id.consent_box).setVisibility(SIGNUP.equals(mode) ? View.VISIBLE : View.GONE);
+        if (SIGNUP.equals(mode)) {
+            consentAll.setChecked(false);
+            for (android.widget.CheckBox c : consents) c.setChecked(false);
+            main.setEnabled(false);
+        }
         TextView bottomLink = findViewById(R.id.bottom_link);
         bottomLink.setVisibility(bottom == null ? View.GONE : View.VISIBLE);
         if (bottom != null) bottomLink.setText(bottom);
@@ -227,6 +236,68 @@ public class LoginActivity extends Activity {
         for (int i = 0; i < 3; i++) {
             fields[i].setImeOptions(i == lastIndex ? EditorInfo.IME_ACTION_DONE : EditorInfo.IME_ACTION_NEXT);
         }
+    }
+
+    // ---- 약관 동의 ----
+
+    private void setupConsent() {
+        consentAll = findViewById(R.id.c_all);
+        consents = new android.widget.CheckBox[] {findViewById(R.id.c_terms), findViewById(R.id.c_privacy), findViewById(R.id.c_age)};
+        consentAll.setOnClickListener(v -> {
+            for (android.widget.CheckBox c : consents) c.setChecked(consentAll.isChecked());
+            syncConsent();
+        });
+        for (android.widget.CheckBox c : consents) c.setOnClickListener(v -> syncConsent());
+        // [필수] 표시는 강조색으로
+        for (android.widget.CheckBox c : consents) {
+            String t = c.getText().toString();
+            int i = t.indexOf("[필수]");
+            if (i < 0) continue;
+            SpannableStringBuilder sb = new SpannableStringBuilder(t);
+            sb.setSpan(new ForegroundColorSpan(getColor(R.color.accent)), i, i + 4, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            sb.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), i, i + 4, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            c.setText(sb);
+        }
+        findViewById(R.id.view_terms).setOnClickListener(v -> Legal.show(this, Legal.TERMS));
+        findViewById(R.id.view_privacy).setOnClickListener(v -> Legal.show(this, Legal.PRIVACY));
+
+        // 로그인 창: Google·카카오로 처음 로그인하면 가입이라는 안내와 약관 링크
+        TextView notice = findViewById(R.id.legal_notice);
+        SpannableStringBuilder s = new SpannableStringBuilder("Google·카카오로 처음 로그인하면 가입돼요. 계속하면 ");
+        appendLink(s, "이용약관", Legal.TERMS);
+        s.append("과 ");
+        appendLink(s, "개인정보 처리방침", Legal.PRIVACY);
+        s.append("에 동의하게 돼요.");
+        notice.setText(s);
+        notice.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
+        notice.setHighlightColor(android.graphics.Color.TRANSPARENT);
+    }
+
+    private void appendLink(SpannableStringBuilder s, String label, String kind) {
+        int start = s.length();
+        s.append(label);
+        s.setSpan(new android.text.style.ClickableSpan() {
+            @Override
+            public void onClick(View w) {
+                Legal.show(LoginActivity.this, kind);
+            }
+
+            @Override
+            public void updateDrawState(android.text.TextPaint ds) {
+                ds.setColor(getColor(R.color.text2));
+                ds.setUnderlineText(true);
+            }
+        }, start, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+    }
+
+    private boolean agreed() {
+        for (android.widget.CheckBox c : consents) if (!c.isChecked()) return false;
+        return true;
+    }
+
+    private void syncConsent() {
+        consentAll.setChecked(agreed());
+        if (SIGNUP.equals(mode) && !finished && !busy) main.setEnabled(agreed());
     }
 
     private CharSequence link(String question, String action) {
@@ -329,6 +400,7 @@ public class LoginActivity extends Activity {
         String label = main.getText().toString();
         switch (mode) {
             case SIGNUP: {
+                if (!agreed()) { showError("필수 항목에 모두 동의해 주세요."); return; }
                 if (!validEmail(a)) { showError("이메일 주소를 확인해 주세요."); return; }
                 String p = passwordProblem(b);
                 if (p != null) { showError(p); return; }
@@ -338,6 +410,7 @@ public class LoginActivity extends Activity {
                     setBusy(false, label);
                     if (e != null) { showError(e); return; }
                     repo.setLastLogin("email");
+                    repo.recordConsent("email");
                     showDone(a + " 메일함에서 '이메일을 인증하세요' 메일의 링크를 눌러 주세요. 인증을 마치면 '이용 방법 › 내 정보'에서 '인증 확인'을 누르면 돼요.\n\n메일이 안 보이면 스팸함도 확인해 주세요.");
                 });
                 break;
@@ -435,6 +508,7 @@ public class LoginActivity extends Activity {
                     .setPositiveButton("그 계정으로 바꾸기", (d, w) -> repo.switchToGoogle((r, e) -> {
                         if (e != null) { showError(e); return; }
                         repo.setLastLogin("google");
+                        repo.recordConsent("google");
                         Ui.toast(this, "Google 계정으로 바꿨어요.");
                         finish();
                     }))
@@ -442,6 +516,7 @@ public class LoginActivity extends Activity {
                     .show();
         } else {
             repo.setLastLogin("google");
+            repo.recordConsent("google");
             Ui.toast(this, "Google 계정으로 로그인했어요. 지금 글과 대화는 그대로예요.");
             finish();
         }
@@ -490,6 +565,7 @@ public class LoginActivity extends Activity {
         repo.signInKakao(accessToken, (r, e) -> {
             setBusy(false, label);
             if (e != null) { showError(e); return; }
+            repo.recordConsent("kakao");
             Ui.toast(this, "switched".equals(r) ? "카카오로 쓰던 계정으로 바꿨어요." : "카카오 계정으로 로그인했어요.");
             finish();
         });

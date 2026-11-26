@@ -54,6 +54,9 @@ rules_version = '2';
 //   - kind: item(글) · chat(새 대화) · msg(메시지) · pic(사진) · rep(신고)
 //   글·대화·메시지·사진·신고를 만들 때 같은 쓰기에서 이 기록을 올려야 하고, 간격과 하루 횟수를 넘으면 거부됩니다.
 //
+// Collection: consents/{uid}                  가입·첫 로그인 때 동의한 약관 버전 (본인·관리자만 읽기)
+//   - terms, privacy: 약관 버전(시행일), age14: 만 14세 이상 확인, method: email|google|kakao, at
+//
 // Collection: stats/photos                    서비스 전체 사진 수 (24시간 창마다 PHOTO_CAP장까지)
 //   - win: 창이 시작된 시각, n: 창 안에서 올라간 사진 수
 //
@@ -459,6 +462,20 @@ service cloud.firestore {
              && request.resource.data.get('n', 0) == before().get('n', 0) + 1 && request.resource.data.get('n', 0) <= 200)
             || ((before().get('win', null) == null || request.time > before().get('win', null) + duration.value(1, 'd'))
                 && request.resource.data.get('win', null) == request.time && request.resource.data.get('n', 0) == 1));
+    }
+
+    // ---------- 약관 동의 기록 ----------
+
+    match /consents/{uid} {
+      allow get: if isOwner(uid) || isAdmin();
+      allow create, update: if isOwner(uid)
+        && request.resource.data.keys().hasAll(['terms', 'privacy', 'age14', 'method', 'at'])
+        && request.resource.data.keys().hasOnly(['terms', 'privacy', 'age14', 'method', 'at'])
+        && str(request.resource.data.terms, 1, 20)
+        && str(request.resource.data.privacy, 1, 20)
+        && request.resource.data.age14 is bool
+        && request.resource.data.method in ['email', 'google', 'kakao']
+        && request.resource.data.at == request.time;
     }
 
     // ---------- 이용 제한 ----------

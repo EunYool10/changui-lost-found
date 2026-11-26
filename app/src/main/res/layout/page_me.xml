@@ -166,6 +166,42 @@
                 android:visibility="gone" />
 
             <LinearLayout
+                android:id="@+id/row_terms"
+                style="@style/Row"
+                android:clickable="true"
+                android:focusable="true">
+
+                <TextView
+                    style="@style/Text.Row"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="이용약관" />
+
+                <ImageView style="@style/Chevron" />
+            </LinearLayout>
+
+            <View style="@style/Divider.Inset" />
+
+            <LinearLayout
+                android:id="@+id/row_privacy"
+                style="@style/Row"
+                android:clickable="true"
+                android:focusable="true">
+
+                <TextView
+                    style="@style/Text.Row"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="개인정보 처리방침" />
+
+                <ImageView style="@style/Chevron" />
+            </LinearLayout>
+
+            <View style="@style/Divider.Inset" />
+
+            <LinearLayout
                 android:id="@+id/row_homepage"
                 style="@style/Row"
                 android:clickable="true"

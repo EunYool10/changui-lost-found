@@ -403,6 +403,8 @@ public class MainActivity extends Activity implements Repo.Listener {
             }
         });
         mePage.findViewById(R.id.row_homepage).setOnClickListener(v -> Ui.openUrl(this, Ui.HOMEPAGE));
+        mePage.findViewById(R.id.row_terms).setOnClickListener(v -> Legal.show(this, Legal.TERMS));
+        mePage.findViewById(R.id.row_privacy).setOnClickListener(v -> Legal.show(this, Legal.PRIVACY));
         mePage.findViewById(R.id.row_admin).setOnClickListener(v -> Ui.openUrl(this, Repo.ADMIN_URL));
         ((TextView) mePage.findViewById(R.id.version_value)).setText(versionName());
     }

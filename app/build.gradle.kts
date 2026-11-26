@@ -12,14 +12,21 @@ val authServerUrl: String = (findProperty("authServerUrl") as String?)?.trim() ?
 
 android {
     namespace = "kr.hs.changui.lostfound"
+
+    // 이용약관·개인정보 처리방침은 웹과 같은 파일을 씁니다.
+    sourceSets {
+        getByName("main") {
+            assets.srcDir("../web/legal")
+        }
+    }
     compileSdk { version = release(36) { minorApiLevel = 1 } }
 
     defaultConfig {
         applicationId = "kr.hs.changui.lostfound"
         minSdk = 23
         targetSdk = 36
-        versionCode = 9
-        versionName = "2.0.7"
+        versionCode = 10
+        versionName = "2.0.8"
         manifestPlaceholders["kakaoScheme"] = if (kakaoNativeAppKey.isEmpty()) "kakaonotset" else "kakao$kakaoNativeAppKey"
         resValue("string", "kakao_native_app_key", kakaoNativeAppKey)
         resValue("string", "auth_server_url", authServerUrl)
