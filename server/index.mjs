@@ -116,7 +116,8 @@ http.createServer(async (req, res) => {
   }
   if (url.pathname === '/health') return send(res, 200, { ok: true, configured: !!auth }, origin);
   if (url.pathname === '/auth/kakao' && req.method === 'POST') {
-    const ip = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').toString().split(',')[0].trim();
+    // X-Forwarded-For의 앞쪽 값은 보내는 쪽이 꾸밀 수 있어서, Render가 마지막에 붙인 IP를 씁니다.
+    const ip = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').toString().split(',').pop().trim();
     if (limited(ip)) return send(res, 429, { error: 'too_many' }, origin);
     try {
       return send(res, 200, await handleKakao(await readJson(req)), origin);
