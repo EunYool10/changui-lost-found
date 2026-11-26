@@ -102,15 +102,18 @@ final class ListPage {
             chip.setTextColor(textColors);
             chip.setBackgroundResource(R.drawable.bg_chip);
             chip.setGravity(android.view.Gravity.CENTER);
-            int h = Ui.dp(activity, 14);
+            int h = Ui.dp(activity, 12);
             chip.setPadding(h, 0, h, 0);
-            chip.setMinWidth(Ui.dp(activity, 52));
+            chip.setMinWidth(Ui.dp(activity, 48));
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, Ui.dp(activity, 34));
-            p.setMarginEnd(Ui.dp(activity, 8));
+            p.setMarginEnd(Ui.dp(activity, 6));
             chip.setOnClickListener(v -> {
                 category = (String) v.getTag();
                 refresh();
+                // 고른 칩이 화면 밖이면 보이게 밀어 줍니다.
+                android.graphics.Rect rect = new android.graphics.Rect(0, 0, v.getWidth(), v.getHeight());
+                v.requestRectangleOnScreen(rect, false);
             });
             chips.addView(chip, p);
         }
@@ -146,21 +149,46 @@ final class ListPage {
 
     void refresh() {
         resolvedSwitch.setChecked(showResolved);
-        for (int i = 0; i < chips.getChildCount(); i++) {
-            View chip = chips.getChildAt(i);
-            chip.setSelected(category.equals(chip.getTag()));
-        }
 
         String q = search.getText().toString().trim().toLowerCase(Locale.ROOT);
         List<Report> shown = new ArrayList<>();
+        java.util.Map<String, Integer> perCategory = new java.util.HashMap<>();
         int total = 0;
+        int base = 0;
         for (Report r : repo.items()) {
             if (!kind.equals(r.kind)) continue;
             total++;
             if (!showResolved && r.isResolved()) continue;
-            if (!category.isEmpty() && !category.equals(r.category)) continue;
             if (!q.isEmpty() && !matches(r, q)) continue;
+            // 종류를 고르기 전의 목록: 칩마다 개수를 셉니다.
+            base++;
+            Integer n = perCategory.get(r.category);
+            perCategory.put(r.category, n == null ? 1 : n + 1);
+            if (!category.isEmpty() && !category.equals(r.category)) continue;
             shown.add(r);
+        }
+        for (int i = 0; i < chips.getChildCount(); i++) {
+            TextView chip = (TextView) chips.getChildAt(i);
+            String name = (String) chip.getTag();
+            boolean on = category.equals(name);
+            Integer n = name.isEmpty() ? Integer.valueOf(base) : perCategory.get(name);
+            int count = n == null ? 0 : n;
+            chip.setSelected(on);
+            chip.setTypeface(null, on ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+            chip.setAlpha(count == 0 && !on ? 0.5f : 1f);
+            String label = name.isEmpty() ? activity.getString(R.string.all) : name;
+            if (!repo.itemsLoaded()) {
+                chip.setText(label);
+            } else {
+                android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(label + "  " + count);
+                int from = label.length() + 2;
+                sb.setSpan(new android.text.style.RelativeSizeSpan(0.86f), from, sb.length(), 0);
+                sb.setSpan(new android.text.style.ForegroundColorSpan(on
+                        ? (activity.getColor(R.color.on_accent) & 0x00FFFFFF) | 0xCC000000
+                        : activity.getColor(R.color.text3)), from, sb.length(), 0);
+                chip.setText(sb);
+            }
+            chip.setContentDescription(label + " " + count + "건");
         }
         boolean lost = Report.LOST.equals(kind);
         String label = showResolved ? "전체" : (lost ? "찾는 중" : "보관 중");
