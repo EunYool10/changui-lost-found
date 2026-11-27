@@ -41,6 +41,16 @@
         <item name="android:textColor">@color/text</item>
     </style>
 
+    <!-- 두 줄 행의 설명 -->
+    <style name="Text.RowSub" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">2dp</item>
+        <item name="android:lineBreakWordStyle">phrase</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:textColor">@color/text3</item>
+    </style>
+
     <style name="Text.Guide" parent="">
         <item name="android:lineBreakWordStyle">phrase</item>
         <item name="android:layout_width">match_parent</item>
@@ -143,6 +153,12 @@
         <item name="android:paddingStart">16dp</item>
         <item name="android:paddingEnd">12dp</item>
         <item name="android:background">@drawable/bg_row</item>
+    </style>
+
+    <!-- 제목 아래에 설명이 붙는 행 -->
+    <style name="Row.Two" parent="Row">
+        <item name="android:paddingTop">12dp</item>
+        <item name="android:paddingBottom">12dp</item>
     </style>
 
     <style name="DrawerRow" parent="">

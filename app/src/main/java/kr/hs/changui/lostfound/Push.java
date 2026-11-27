@@ -46,6 +46,7 @@ final class Push {
 
     private static void enabled(Activity a) {
         Repo.get(a).setPushEnabled(true);
+        changed(a);
         if (systemOff(a)) {
             Ui.toast(a, "휴대폰 설정에서 이 앱의 알림이 꺼져 있어요. 설정에서 켜 주세요.");
             openSettings(a);
@@ -60,7 +61,7 @@ final class Push {
         if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
             enabled(a);
         } else {
-            Ui.toast(a, "알림을 허용하지 않았어요. 나중에 '이용 방법' 탭의 '알림'에서 다시 켤 수 있어요.");
+            Ui.toast(a, "알림을 허용하지 않았어요. 나중에 '이용 방법' 탭의 '새 메시지 알림'에서 다시 켤 수 있어요.");
         }
     }
 
@@ -81,7 +82,12 @@ final class Push {
         }
     }
 
-    /** 이용 방법 탭의 '알림' 줄을 눌렀을 때 */
+    /** 켜고 끈 뒤 '이용 방법' 탭의 스위치를 바로 맞춥니다. */
+    private static void changed(Activity a) {
+        if (a instanceof MainActivity) ((MainActivity) a).onPushChanged();
+    }
+
+    /** 이용 방법 탭의 '새 메시지 알림' 줄을 눌렀을 때 */
     static void toggle(Activity a) {
         Repo repo = Repo.get(a);
         if (!repo.pushEnabled()) {
@@ -97,6 +103,7 @@ final class Push {
                 .setMessage("새 메시지와 비슷한 물건, 문의 답변 알림이 오지 않아요. 이 휴대폰의 알림 주소도 지워요.")
                 .setPositiveButton("끄기", (d, w) -> {
                     repo.setPushEnabled(false);
+                    changed(a);
                     Ui.toast(a, "알림을 껐어요.");
                 })
                 .setNegativeButton("취소", null)

@@ -25,12 +25,15 @@ final class Legal {
     static final String VERSION = "2026-12-04";
     static final String TERMS = "terms";
     static final String PRIVACY = "privacy";
+    static final String POLICY = "policy";
 
     private Legal() {
     }
 
     static String title(String kind) {
-        return TERMS.equals(kind) ? "이용약관" : "개인정보 처리방침";
+        if (TERMS.equals(kind)) return "이용약관";
+        if (POLICY.equals(kind)) return "운영 정책";
+        return "개인정보 처리방침";
     }
 
     /** 약관 전문을 지금 화면 위에 띄웁니다. */
@@ -41,6 +44,12 @@ final class Legal {
         body.setTextColor(a.getColor(R.color.text2));
         body.setTextSize(14.5f);
         body.setLineSpacing(Ui.dp(a, 3), 1f);
+        // 낱말 중간에서 줄이 바뀌지 않게
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            // 한국어 기준 띄어쓰기 단위로 (휴대폰 언어가 영어여도)
+            body.setTextLocale(java.util.Locale.KOREAN);
+            body.setLineBreakWordStyle(android.graphics.text.LineBreakConfig.LINE_BREAK_WORD_STYLE_PHRASE);
+        }
         body.setText(format(a, read(a, kind)));
         body.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
         body.setLinkTextColor(a.getColor(R.color.accent));
@@ -81,7 +90,19 @@ final class Legal {
                 sb.setSpan(new StyleSpan(Typeface.BOLD), start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 sb.setSpan(new ForegroundColorSpan(a.getColor(R.color.text)), start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             } else if (t.startsWith("- ")) {
-                appendWithLinks(sb, t.substring(2));
+                String item = t.substring(2);
+                java.util.regex.Matcher key = KEY.matcher(item);
+                if (key.matches()) {
+                    // '항목: 설명' 꼴이면 항목을 굵게
+                    int k = sb.length();
+                    sb.append(key.group(1));
+                    sb.setSpan(new StyleSpan(Typeface.BOLD), k, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    sb.setSpan(new ForegroundColorSpan(a.getColor(R.color.text)), k, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    sb.append(": ");
+                    appendWithLinks(sb, key.group(2));
+                } else {
+                    appendWithLinks(sb, item);
+                }
                 sb.append("\n");
                 sb.setSpan(new BulletSpan(Ui.dp(a, 8)), start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             } else {
@@ -92,7 +113,8 @@ final class Legal {
         return sb;
     }
 
-    private static final java.util.regex.Pattern LINK = java.util.regex.Pattern.compile("\\[([^\\]]+)\\]\\((https://[^)\\s]+)\\)");
+    private static final java.util.regex.Pattern KEY = java.util.regex.Pattern.compile("^([^:\\[\\]]{1,24}): (.+)$");
+    private static final java.util.regex.Pattern LINK =java.util.regex.Pattern.compile("\\[([^\\]]+)\\]\\((https://[^)\\s]+)\\)");
 
     /** [글자](https://주소)를 누를 수 있는 링크로 붙입니다. */
     private static void appendWithLinks(SpannableStringBuilder sb, String t) {
