@@ -134,51 +134,77 @@
 
             <LinearLayout
                 android:id="@+id/row_notify"
-                style="@style/Row"
+                style="@style/Row.Two"
                 android:clickable="true"
                 android:focusable="true">
 
-                <TextView
-                    style="@style/Text.Row"
+                <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="알림" />
+                    android:orientation="vertical">
 
-                <TextView
-                    android:id="@+id/notify_value"
+                    <TextView
+                        style="@style/Text.Row"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="새 메시지 알림" />
+
+                    <TextView
+                        android:id="@+id/notify_sub"
+                        style="@style/Text.RowSub"
+                        android:text="새 메시지, 비슷한 물건, 문의 답변을 알려 줘요" />
+                </LinearLayout>
+
+                <Switch
+                    android:id="@+id/notify_switch"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="4dp"
-                    android:textColor="@color/text3"
-                    android:textSize="15sp" />
-
-                <ImageView style="@style/Chevron" />
+                    android:layout_marginStart="12dp"
+                    android:clickable="false"
+                    android:focusable="false"
+                    android:importantForAccessibility="no" />
             </LinearLayout>
 
-            <View style="@style/Divider.Inset" />
+            <View
+                style="@style/Divider.Inset" />
 
             <LinearLayout
                 android:id="@+id/row_notice"
-                style="@style/Row"
+                style="@style/Row.Two"
                 android:clickable="true"
                 android:focusable="true"
                 android:visibility="gone">
 
-                <TextView
-                    style="@style/Text.Row"
+                <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="공지" />
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/notice_title"
+                        style="@style/Text.Row"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="공지" />
+
+                    <TextView
+                        android:id="@+id/notice_sub"
+                        style="@style/Text.RowSub"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/notice_value"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
                     android:layout_marginEnd="4dp"
                     android:textColor="@color/text3"
-                    android:textSize="15sp" />
+                    android:textSize="14sp" />
 
                 <ImageView style="@style/Chevron" />
             </LinearLayout>
@@ -190,16 +216,26 @@
 
             <LinearLayout
                 android:id="@+id/row_inquiry"
-                style="@style/Row"
+                style="@style/Row.Two"
                 android:clickable="true"
                 android:focusable="true">
 
-                <TextView
-                    style="@style/Text.Row"
+                <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="문의하기" />
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/Text.Row"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="문의하기" />
+
+                    <TextView
+                        style="@style/Text.RowSub"
+                        android:text="궁금한 점을 운영자에게 묻고 답변을 받아요" />
+                </LinearLayout>
 
                 <ImageView style="@style/Chevron" />
             </LinearLayout>
@@ -207,7 +243,7 @@
 
         <TextView
             style="@style/Text.SectionHeader"
-            android:text="개인정보와 약관" />
+            android:text="약관과 정책" />
 
         <LinearLayout
             style="@style/Section"
@@ -215,126 +251,89 @@
             android:paddingBottom="1px">
 
             <LinearLayout
-                style="@style/Row"
-                android:background="@null"
-                android:paddingEnd="16dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="저장 위치"
-                    android:textColor="@color/text2"
-                    android:textSize="15sp" />
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="16dp"
-                    android:layout_weight="1"
-                    android:gravity="end"
-                    android:lineBreakWordStyle="phrase"
-                    android:text="Google Firebase (서울)"
-                    android:textColor="@color/text"
-                    android:textSize="15sp" />
-            </LinearLayout>
-
-            <View style="@style/Divider.Inset" />
-
-            <LinearLayout
-                style="@style/Row"
-                android:background="@null"
-                android:paddingEnd="16dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="물건 글"
-                    android:textColor="@color/text2"
-                    android:textSize="15sp" />
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="16dp"
-                    android:layout_weight="1"
-                    android:gravity="end"
-                    android:lineBreakWordStyle="phrase"
-                    android:text="앱을 쓰는 사람 누구나"
-                    android:textColor="@color/text"
-                    android:textSize="15sp" />
-            </LinearLayout>
-
-            <View style="@style/Divider.Inset" />
-
-            <LinearLayout
-                style="@style/Row"
-                android:background="@null"
-                android:paddingEnd="16dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="채팅"
-                    android:textColor="@color/text2"
-                    android:textSize="15sp" />
-
-                <TextView
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="16dp"
-                    android:layout_weight="1"
-                    android:gravity="end"
-                    android:lineBreakWordStyle="phrase"
-                    android:text="대화하는 두 사람과 운영자"
-                    android:textColor="@color/text"
-                    android:textSize="15sp" />
-            </LinearLayout>
-
-            <View style="@style/Divider.Inset" />
-
-            <LinearLayout
                 android:id="@+id/row_terms"
-                style="@style/Row"
+                style="@style/Row.Two"
                 android:clickable="true"
                 android:focusable="true">
 
-                <TextView
-                    style="@style/Text.Row"
+                <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="이용약관" />
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/Text.Row"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="이용약관" />
+
+                    <TextView
+                        style="@style/Text.RowSub"
+                        android:text="서비스를 쓰는 규칙, 계정, 이용 제한" />
+                </LinearLayout>
 
                 <ImageView style="@style/Chevron" />
             </LinearLayout>
 
-            <View style="@style/Divider.Inset" />
+            <View
+                style="@style/Divider.Inset" />
 
             <LinearLayout
                 android:id="@+id/row_privacy"
-                style="@style/Row"
+                style="@style/Row.Two"
                 android:clickable="true"
                 android:focusable="true">
 
-                <TextView
-                    style="@style/Text.Row"
+                <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="개인정보 처리방침" />
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/Text.Row"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="개인정보 처리방침" />
+
+                    <TextView
+                        style="@style/Text.RowSub"
+                        android:text="모으는 정보, 누가 보는지, 보관 기간과 삭제" />
+                </LinearLayout>
+
+                <ImageView style="@style/Chevron" />
+            </LinearLayout>
+
+            <View
+                style="@style/Divider.Inset" />
+
+            <LinearLayout
+                android:id="@+id/row_policy"
+                style="@style/Row.Two"
+                android:clickable="true"
+                android:focusable="true">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/Text.Row"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="운영 정책" />
+
+                    <TextView
+                        style="@style/Text.RowSub"
+                        android:text="올리면 안 되는 글, 신고와 이용 제한 절차, 이용 한도" />
+                </LinearLayout>
 
                 <ImageView style="@style/Chevron" />
             </LinearLayout>
         </LinearLayout>
-
-        <TextView
-            style="@style/Text.Caption"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingStart="16dp"
-            android:paddingTop="8dp"
-            android:paddingEnd="16dp"
-            android:text="괴롭힘이나 사기를 막기 위해 운영자는 모든 대화를 확인할 수 있어요. 불쾌한 글이나 대화는 신고해 주세요." />
 
         <TextView
             style="@style/Text.SectionHeader"
@@ -380,10 +379,16 @@
                     android:layout_weight="1"
                     android:text="@string/homepage" />
 
-                <ImageView style="@style/Chevron" />
+                <ImageView
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:layout_marginEnd="1dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_open_new" />
             </LinearLayout>
 
-            <View style="@style/Divider.Inset" />
+            <View
+                style="@style/Divider.Inset" />
 
             <LinearLayout
                 style="@style/Row"
@@ -402,40 +407,47 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:textColor="@color/text3"
-                    android:textSize="15sp" />
+                    android:textSize="14sp" />
             </LinearLayout>
         </LinearLayout>
 
-        <!-- 계정 삭제 -->
+        <TextView
+            style="@style/Text.SectionHeader"
+            android:text="계정" />
+
         <LinearLayout
             style="@style/Section"
-            android:layout_marginTop="28dp"
             android:paddingTop="1px"
             android:paddingBottom="1px">
 
             <LinearLayout
                 android:id="@+id/row_delete_account"
-                style="@style/Row"
+                style="@style/Row.Two"
                 android:clickable="true"
                 android:focusable="true">
 
-                <TextView
-                    style="@style/Text.Row"
+                <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="계정 삭제"
-                    android:textColor="@color/danger" />
+                    android:orientation="vertical">
+
+                    <TextView
+                        style="@style/Text.Row"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="계정 삭제"
+                        android:textColor="@color/danger" />
+
+                    <TextView
+                        style="@style/Text.RowSub"
+                        android:text="올린 글과 사진, 보낸 메시지, 문의가 모두 지워져요" />
+                </LinearLayout>
             </LinearLayout>
         </LinearLayout>
 
-        <TextView
-            style="@style/Text.Caption"
+        <Space
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingStart="16dp"
-            android:paddingTop="8dp"
-            android:paddingEnd="16dp"
-            android:text="올린 글과 사진, 보낸 메시지, 문의가 모두 지워져요. 되돌릴 수 없어요." />
+            android:layout_height="28dp" />
     </LinearLayout>
 </ScrollView>

@@ -484,6 +484,7 @@ public class MainActivity extends Activity implements Repo.Listener {
         mePage.findViewById(R.id.row_homepage).setOnClickListener(v -> Ui.openUrl(this, Ui.HOMEPAGE));
         mePage.findViewById(R.id.row_terms).setOnClickListener(v -> Legal.show(this, Legal.TERMS));
         mePage.findViewById(R.id.row_privacy).setOnClickListener(v -> Legal.show(this, Legal.PRIVACY));
+        mePage.findViewById(R.id.row_policy).setOnClickListener(v -> Legal.show(this, Legal.POLICY));
         mePage.findViewById(R.id.row_admin).setOnClickListener(v -> Ui.openUrl(this, Repo.ADMIN_URL));
         mePage.findViewById(R.id.row_notify).setOnClickListener(v -> Push.toggle(this));
         mePage.findViewById(R.id.row_notice).setOnClickListener(v -> showNotice());
@@ -492,12 +493,25 @@ public class MainActivity extends Activity implements Repo.Listener {
         ((TextView) mePage.findViewById(R.id.version_value)).setText(versionName());
     }
 
+    /** 알림을 켜거나 끈 뒤 (Push에서 부름) */
+    void onPushChanged() {
+        renderMe();
+    }
+
     private void renderMe() {
         ((TextView) mePage.findViewById(R.id.nickname_value)).setText(repo.nickname());
-        ((TextView) mePage.findViewById(R.id.notify_value)).setText(Push.status(this));
+        // 알림: 스위치와 지금 상태
+        boolean pushOn = repo.pushEnabled();
+        boolean systemOff = pushOn && Push.systemOff(this);
+        ((android.widget.Switch) mePage.findViewById(R.id.notify_switch)).setChecked(pushOn && !systemOff);
+        ((TextView) mePage.findViewById(R.id.notify_sub)).setText(systemOff
+                ? "휴대폰 설정에서 이 앱 알림이 꺼져 있어요. 눌러서 켜 주세요."
+                : "새 메시지, 비슷한 물건, 문의 답변을 알려 줘요");
+        mePage.findViewById(R.id.row_notify).setContentDescription("새 메시지 알림, " + Push.status(this));
         boolean notice = !repo.notice().isEmpty();
         mePage.findViewById(R.id.row_notice).setVisibility(notice ? View.VISIBLE : View.GONE);
         mePage.findViewById(R.id.divider_notice).setVisibility(notice ? View.VISIBLE : View.GONE);
+        ((TextView) mePage.findViewById(R.id.notice_sub)).setText(repo.notice().replaceAll("\\s+", " ").trim());
         TextView noticeValue = mePage.findViewById(R.id.notice_value);
         noticeValue.setText(repo.hasNewNotice() ? "새 공지" : repo.noticeAt() > 0 ? Dates.brief(repo.noticeAt()) : "");
         noticeValue.setTextColor(getColor(repo.hasNewNotice() ? R.color.accent : R.color.text3));
