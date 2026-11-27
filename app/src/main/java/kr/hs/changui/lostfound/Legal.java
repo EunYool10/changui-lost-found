@@ -99,14 +99,14 @@ final class Legal {
                     sb.setSpan(new StyleSpan(Typeface.BOLD), k, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     sb.setSpan(new ForegroundColorSpan(a.getColor(R.color.text)), k, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     sb.append(": ");
-                    appendWithLinks(sb, key.group(2));
+                    appendWithLinks(a, sb, key.group(2));
                 } else {
-                    appendWithLinks(sb, item);
+                    appendWithLinks(a, sb, item);
                 }
                 sb.append("\n");
                 sb.setSpan(new BulletSpan(Ui.dp(a, 8)), start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             } else {
-                appendWithLinks(sb, t);
+                appendWithLinks(a, sb, t);
                 sb.append("\n");
             }
         }
@@ -116,17 +116,35 @@ final class Legal {
     private static final java.util.regex.Pattern KEY = java.util.regex.Pattern.compile("^([^:\\[\\]]{1,24}): (.+)$");
     private static final java.util.regex.Pattern LINK =java.util.regex.Pattern.compile("\\[([^\\]]+)\\]\\((https://[^)\\s]+)\\)");
 
-    /** [글자](https://주소)를 누를 수 있는 링크로 붙입니다. */
-    private static void appendWithLinks(SpannableStringBuilder sb, String t) {
+    /** [글자](https://주소)를 누를 수 있는 링크로 붙입니다. 누르면 외부로 갈지 먼저 묻습니다. */
+    private static void appendWithLinks(Activity a, SpannableStringBuilder sb, String t) {
         java.util.regex.Matcher m = LINK.matcher(t);
         int last = 0;
         while (m.find()) {
             sb.append(t, last, m.start());
             int s = sb.length();
             sb.append(m.group(1));
-            sb.setSpan(new android.text.style.URLSpan(m.group(2)), s, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            final String url = m.group(2);
+            sb.setSpan(new android.text.style.ClickableSpan() {
+                @Override
+                public void onClick(android.view.View widget) {
+                    confirmOpen(a, url);
+                }
+            }, s, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             last = m.end();
         }
         sb.append(t, last, t.length());
+    }
+
+    /** 외부 사이트로 이동할까요? → 이동을 누르면 브라우저로 엽니다. */
+    static void confirmOpen(Activity a, String url) {
+        if (a.isFinishing() || a.isDestroyed()) return;
+        String where = url.replaceFirst("^https://", "").replaceFirst("/$", "");
+        new AlertDialog.Builder(a)
+                .setTitle("외부 사이트로 이동할까요?")
+                .setMessage(where + "\n이 페이지가 브라우저로 열려요.")
+                .setPositiveButton("이동", (d, w) -> Ui.openUrl(a, url))
+                .setNegativeButton("취소", null)
+                .show();
     }
 }
