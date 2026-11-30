@@ -192,6 +192,20 @@ public class MainActivity extends Activity implements Repo.Listener {
         navItems[TAB_CHATS].findViewById(R.id.nav_dot)
                 .setVisibility(repo.unreadChats() > 0 ? View.VISIBLE : View.GONE);
         askLegacy();
+        showNewWarning();
+    }
+
+    /** 운영자가 새로 보낸 경고가 있으면 한 번 보여 줍니다. */
+    private void showNewWarning() {
+        if (isFinishing()) return;
+        Object[] w = repo.takeNewWarning();
+        if (w == null) return;
+        new AlertDialog.Builder(this)
+                .setTitle("운영자 경고를 받았어요")
+                .setMessage("사유: " + w[0] + "\n\n같은 일이 되풀이되면 글쓰기와 채팅이 1일, 7일 또는 계속 제한될 수 있어요. "
+                        + "자세한 기준은 '이용 방법' › '운영 정책'에서 볼 수 있어요.")
+                .setPositiveButton("확인", null)
+                .show();
     }
 
     // ---- 탭 ----
@@ -518,12 +532,19 @@ public class MainActivity extends Activity implements Repo.Listener {
         // 이용 제한 안내와 관리자 메뉴
         TextView ban = mePage.findViewById(R.id.ban_note);
         String reason = repo.bannedReason();
-        ban.setVisibility(reason.isEmpty() ? View.GONE : View.VISIBLE);
-        if (!reason.isEmpty()) {
-            android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder("이용이 제한된 계정이에요");
+        Object[] warn = reason.isEmpty() ? repo.recentWarning() : null;
+        ban.setVisibility(reason.isEmpty() && warn == null ? View.GONE : View.VISIBLE);
+        if (!reason.isEmpty() || warn != null) {
+            android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder(!reason.isEmpty() ? "이용이 제한된 계정이에요" : "운영자 경고를 받았어요");
             b.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, b.length(), 0);
             b.setSpan(new android.text.style.ForegroundColorSpan(getColor(R.color.danger)), 0, b.length(), 0);
-            b.append('\n').append("글을 올리거나 채팅할 수 없어요. 사유: ").append(reason);
+            if (!reason.isEmpty()) {
+                long until = repo.bannedUntil();
+                b.append('\n').append(until > 0 ? Repo.whenText(until) + "까지 " : "").append("글을 올리거나 채팅할 수 없어요. 사유: ").append(reason);
+            } else {
+                b.append('\n').append(Dates.brief((long) warn[1])).append(" · 사유: ").append(String.valueOf(warn[0]))
+                        .append(". 같은 일이 되풀이되면 이용이 제한될 수 있어요.");
+            }
             ban.setText(b);
         }
         boolean admin = repo.isAdmin();

@@ -44,7 +44,8 @@ public class ChatActivity extends Activity implements Repo.Listener {
     private static final int REQ_CAMERA = 11;
     private static final int REQ_GALLERY = 12;
     private static final int MAX_CHAT_PHOTO_CHARS = 600_000;
-    static final String[] REASONS = {"욕설·비하", "거짓 정보·사기", "개인정보를 물어봄", "광고·도배", "기타"};
+    static final String[] REASONS = {"욕설·비하", "거짓 정보·사기", "개인정보를 물어봄", "광고·도배", "성적·불쾌한 사진", "기타"};
+    static final String PHOTO_REASON = "성적·불쾌한 사진";
 
     interface ReasonCallback {
         void picked(String reason);
@@ -208,7 +209,7 @@ public class ChatActivity extends Activity implements Repo.Listener {
 
         // 입력창: 차단되었거나 상대가 나가면 보낼 수 없습니다.
         String closed = null;
-        if (!repo.bannedReason().isEmpty()) closed = Repo.BANNED_TEXT;
+        if (!repo.bannedReason().isEmpty()) closed = repo.bannedText();
         else if (me.equals(chat.blockedBy)) closed = "내가 차단한 대화예요. 메뉴에서 차단을 풀 수 있어요.";
         else if (!chat.blockedBy.isEmpty()) closed = "상대가 대화를 차단했어요.";
         else if (chat.otherLeft(me)) closed = "상대가 대화방을 나갔어요.";
@@ -265,12 +266,49 @@ public class ChatActivity extends Activity implements Repo.Listener {
 
     private void choosePhoto() {
         if (!canSend()) return;
+        int gate = repo.photoGate();
+        if (gate == 2) {
+            // 인증 메일의 링크를 다른 곳에서 눌렀을 수 있어 새로 확인합니다.
+            repo.recheckPhotoGate((g, e) -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (g != null && g == 0) choosePhoto();
+                else photoNeedsLogin(g == null ? 1 : g);
+            });
+            return;
+        }
+        if (gate != 0) {
+            photoNeedsLogin(gate);
+            return;
+        }
+        // 모르는 사람이 갑자기 사진을 보내지 못하게, 상대가 메시지를 보낸 대화에서만
+        if (!chat.otherSent(me)) {
+            new AlertDialog.Builder(this)
+                    .setTitle("상대가 답장하면 사진을 보낼 수 있어요")
+                    .setMessage("모르는 사람이 갑자기 사진을 보내는 걸 막기 위해, 상대가 이 대화에서 메시지를 한 번 보낸 뒤부터 사진을 보낼 수 있어요. 먼저 글자로 물어봐 주세요.")
+                    .setPositiveButton("확인", null)
+                    .show();
+            return;
+        }
         new AlertDialog.Builder(this)
                 .setItems(new String[] {"사진 찍기", "앨범에서 고르기"}, (d, which) -> {
                     if (which == 0) takePhoto();
                     else pickPhoto();
                 })
                 .show();
+    }
+
+    /** 사진은 로그인한 계정만 보낼 수 있다고 알립니다. gate 2: 이메일 인증 필요 */
+    private void photoNeedsLogin(int gate) {
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("사진은 로그인하면 보낼 수 있어요");
+        if (gate == 2) {
+            b.setMessage("이메일 인증을 마치면 사진을 보낼 수 있어요. 메일함에서 '이메일을 인증하세요' 메일의 링크를 눌러 주세요.")
+                    .setPositiveButton("확인", null);
+        } else {
+            b.setMessage("이상한 사진을 막기 위해 채팅 사진은 Google, 카카오 또는 인증을 마친 이메일 계정만 보낼 수 있어요. 글자 메시지는 그대로 보낼 수 있어요.")
+                    .setNegativeButton("닫기", null)
+                    .setPositiveButton("로그인", (d, w) -> LoginActivity.open(this, LoginActivity.LOGIN));
+        }
+        b.show();
     }
 
     private void takePhoto() {
@@ -354,7 +392,7 @@ public class ChatActivity extends Activity implements Repo.Listener {
 
     private List<Message> photoMessages() {
         List<Message> photos = new ArrayList<>();
-        for (Message m : messages) if (Message.IMAGE.equals(m.type) && !m.image.isEmpty()) photos.add(m);
+        for (Message m : messages) if (Message.IMAGE.equals(m.type) && !m.image.isEmpty() && !m.hidden) photos.add(m);
         return photos;
     }
 
@@ -397,7 +435,7 @@ public class ChatActivity extends Activity implements Repo.Listener {
             v.setScaleType(ImageView.ScaleType.CENTER_CROP);
             v.setImageBitmap(Photos.decode(m.id, m.image, 320));
             v.setContentDescription("사진 " + (i + 1));
-            v.setOnClickListener(x -> Ui.showPhoto(this, Photos.decode(m.id, m.image, 2048)));
+            v.setOnClickListener(x -> openPhoto(m));
             LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, size, 1f);
             if (i % 3 != 2) p.setMarginEnd(gap);
             row.addView(v, p);
@@ -547,6 +585,35 @@ public class ChatActivity extends Activity implements Repo.Listener {
         });
     }
 
+    /** 사진을 크게 보여 줍니다. 상대가 보낸 사진이면 아래에 '이 사진 신고하기' 버튼이 붙어요. */
+    private void openPhoto(Message m) {
+        boolean theirs = !me.equals(m.sender) && !m.hidden && !m.pending;
+        Ui.showPhoto(this, Photos.decode(m.id, m.image, 2048), theirs ? "이 사진 신고하기" : null, theirs ? () -> reportPhoto(m) : null);
+    }
+
+    /** 받은 사진을 신고하면 두 사람 화면에서 바로 가려지고 운영자가 확인해요. */
+    private void reportPhoto(Message m) {
+        if (chat == null || isFinishing()) return;
+        new AlertDialog.Builder(this)
+                .setTitle("이 사진을 신고할까요?")
+                .setMessage("신고하면 이 사진이 바로 가려져서 나와 상대 모두 볼 수 없게 되고, 운영자가 확인해요. 사진이 가려진 것은 상대 화면에도 보여요.")
+                .setNegativeButton("취소", null)
+                .setPositiveButton("신고하고 가리기", (d, w) -> {
+                    if (!repo.report(chat.otherUid(me), chat.itemId, chat.id, PHOTO_REASON, "사진 신고: " + m.id, m.id)) return;
+                    if (!chat.blockedBy.isEmpty()) {
+                        Ui.toast(this, "신고했어요. 사진을 가렸어요.");
+                        return;
+                    }
+                    new AlertDialog.Builder(this)
+                            .setTitle("사진을 가렸어요")
+                            .setMessage("운영자가 확인할게요. 이 사람과 더 대화하지 않으려면 차단할 수 있어요.")
+                            .setPositiveButton("차단하기", (d2, w2) -> repo.setBlocked(chat, true))
+                            .setNegativeButton("닫기", null)
+                            .show();
+                })
+                .show();
+    }
+
     private void toggleBlock() {
         if (chat == null) return;
         closeDrawer();
@@ -654,10 +721,13 @@ public class ChatActivity extends Activity implements Repo.Listener {
             text.setMaxWidth((int) (getResources().getDisplayMetrics().widthPixels * 0.68f));
 
             TextView maskedNote = v.findViewById(R.id.msg_masked);
-            maskedNote.setVisibility(m.masked ? View.VISIBLE : View.GONE);
+            // 받은 사람이 신고해서 가린 사진은 두 사람 모두에게 글자로만 보여요.
+            boolean hiddenPhoto = Message.IMAGE.equals(m.type) && m.hidden && !m.masked;
+            maskedNote.setVisibility(m.masked || hiddenPhoto ? View.VISIBLE : View.GONE);
+            maskedNote.setText(hiddenPhoto ? "운영자가 확인하고 있어요" : "운영자가 가렸어요");
             maskedNote.setGravity(mine ? Gravity.END : Gravity.START);
 
-            if (Message.IMAGE.equals(m.type) && !m.masked) {
+            if (Message.IMAGE.equals(m.type) && !m.masked && !m.hidden) {
                 bubble.setBackground(null);
                 label.setVisibility(View.GONE);
                 text.setVisibility(View.GONE);
@@ -673,7 +743,7 @@ public class ChatActivity extends Activity implements Repo.Listener {
                 p.width = w;
                 p.height = h;
                 image.setLayoutParams(p);
-                image.setOnClickListener(x -> Ui.showPhoto(ChatActivity.this, Photos.decode(m.id, m.image, 2048)));
+                image.setOnClickListener(x -> openPhoto(m));
             } else {
                 bubble.setBackgroundResource(mine ? R.drawable.bg_bubble_me : R.drawable.bg_bubble_other);
                 image.setVisibility(View.GONE);
@@ -681,7 +751,11 @@ public class ChatActivity extends Activity implements Repo.Listener {
                 text.setVisibility(View.VISIBLE);
                 boolean meet = Message.MEET.equals(m.type);
                 label.setVisibility(meet ? View.VISIBLE : View.GONE);
-                text.setText(meet ? "장소  " + m.text.replace("\n", "\n시간  ") : m.text);
+                text.setText(hiddenPhoto ? "신고되어 가려진 사진이에요" : meet ? "장소  " + m.text.replace("\n", "\n시간  ") : m.text);
+                if (hiddenPhoto) {
+                    bubble.setBackgroundResource(R.drawable.bg_bubble_other);
+                    text.setTextColor(getColor(R.color.text2));
+                }
                 text.setPadding(text.getPaddingLeft(), Ui.dp(ChatActivity.this, meet ? 4 : 9),
                         text.getPaddingRight(), text.getPaddingBottom());
             }

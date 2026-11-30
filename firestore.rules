@@ -32,12 +32,15 @@ rules_version = '2';
 //   - ownerReadAt / guestReadAt: 각자 자기 것만 서버 시각으로
 //   - blockedBy: '' 또는 차단한 사람 uid (차단한 사람만 풀 수 있음)
 //   - leftBy: 나간 사람 uid 목록 (자기 자신만 넣고 뺄 수 있음)
+//   - ownerSent / guestSent: 그 사람이 이 대화에서 메시지를 보낸 적이 있는지 (자기 것만 true로, 없으면 false로 봄)
+//     상대가 메시지를 보낸 대화에서만 사진을 보낼 수 있습니다. (모르는 사람이 갑자기 사진을 보내지 못하게)
 //
 // Collection: chats/{chatId}/messages/{msgId}   (관리자가 가리면 masked, maskedAt, maskedBy가 붙음)
 //   - sender: 보낸 사람 uid / type: 'text' | 'image' | 'meet' | 'notice'
 //   - text: string (0~1000) / image: string (0~600000, JPEG base64)
 //   - at: timestamp (서버 시각)
 //   보낸 사람은 만들기만 가능. 관리자만 내용을 가리거나 메시지를 지울 수 있음
+//   - hidden, hiddenBy, hiddenAt: 받은 사람이 사진을 신고하며 가림 (관리자만 다시 보이게 할 수 있음)
 //
 // Collection: abuseReports/{id}               신고 (누구나 쓰기, 관리자만 읽기·처리)
 //   - reporterUid, targetUid, itemId, chatId, reason, detail, at
@@ -47,7 +50,11 @@ rules_version = '2';
 //   - at: timestamp
 //
 // Collection: bans/{uid}                      관리자가 이용을 제한한 계정 (글쓰기·채팅 불가)
-//   - reason (1~100), at, by(관리자 uid)
+//   - reason (1~100), at, by(관리자 uid, 서버의 자동 제한이면 'auto')
+//   - until: 이 시각까지만 제한 (없으면 관리자가 풀 때까지) / level: '1d' | '7d' | 'perm' | 'auto'(서버)
+//
+// Collection: sanctions/{uid}                 경고·제한 기록 (본인·관리자만 읽기, 관리자와 서버만 쓰기)
+//   - log: [{ kind: 'warn' | '1d' | '7d' | 'perm' | 'auto' | 'lift', reason, at(ms), by }] (50개까지), at
 //
 // Collection: limits/{uid}                    도배 방지용 계정별 사용 기록 (본인만 읽기)
 //   - {kind}At: 마지막으로 쓴 시각, {kind}Win: 24시간 창이 시작된 시각, {kind}N: 창 안에서 쓴 횟수
@@ -118,9 +125,33 @@ service cloud.firestore {
         && request.auth.token.email in ['eunyool100208@gmail.com'];
     }
 
-    // 관리자가 이용을 제한한 계정은 글을 올리거나 채팅할 수 없습니다.
+    function banPath() {
+      return /databases/$(database)/documents/bans/$(request.auth.uid);
+    }
+
+    // 관리자가 이용을 제한한 계정은 글을 올리거나 채팅할 수 없습니다. 기간(until)이 있으면 그때까지만입니다.
     function notBanned() {
-      return !exists(/databases/$(database)/documents/bans/$(request.auth.uid));
+      return !exists(banPath())
+        || (get(banPath()).data.get('until', null) is timestamp && request.time >= get(banPath()).data.until);
+    }
+
+    // 익명이 아닌 계정: 카카오 로그인(서버가 만든 로그인), 또는 인증된 이메일이 있는 계정(Google, 인증을 마친 이메일 가입)
+    function isMember() {
+      let f = request.auth.token.firebase;
+      return f.sign_in_provider == 'custom'
+        || (f.get('identities', {}).size() > 0 && request.auth.token.get('email_verified', false) == true);
+    }
+
+    // 메시지와 글에 쓸 수 없는 말. 숫자·기호를 끼워 넣어도 찾고, 띄어쓰기는 그대로 둡니다.
+    // ('보지 마', '새끼손가락', '시발점'처럼 멀쩡한 말은 걸리지 않게 목록을 좁혔습니다. 앱의 BAD_WORD 목록과 같아야 합니다.)
+    function hasBadWord(t) {
+      return (t.lower().replace('[\\d._~!@#%&*+=,?/|:;·ㆍ-]', '').replace('\\s+', ' ') + ' ')
+        .matches('.*(씨발|씨빨|씨팔|시팔|시발[^점]|ㅅㅂ|ㅆㅂ|병신|븅신|빙신|ㅂㅅ|ㅄ|개새끼|개새기|개색기|개색끼|새끼[^손발줄]|색끼|좆|존나|ㅈㄴ|지랄|ㅈㄹ|미친놈|미친년|또라이|엿먹어|염병|등신|썅|개같|느금마|니애미|fuck|shit|bitch|섹스|쎅스|섹쓰|쎅쓰|야동|질싸|강간|성폭행|몸캠|꼬추|젖꼭지|porn|pussy).*');
+    }
+
+    // 쓸 수 없는 말이 없어야 합니다.
+    function clean(t) {
+      return !hasBadWord(t);
     }
 
 
@@ -206,6 +237,16 @@ service cloud.firestore {
       return !isBadName(n) && (isAdmin() || !isReservedName(n));
     }
 
+    // 글 내용(물건명·장소·맡긴 곳·특징)에 쓸 수 없는 말이 없는지. 고칠 때는 바뀐 칸만 봅니다.
+    function itemTextOk(d) {
+      return clean(d.name) && clean(d.place) && clean(d.storage) && clean(d.detail);
+    }
+
+    function itemTextChangeOk(d, o) {
+      return (d.name == o.name || clean(d.name)) && (d.place == o.place || clean(d.place))
+        && (d.storage == o.storage || clean(d.storage)) && (d.detail == o.detail || clean(d.detail));
+    }
+
     function isValidItem(d) {
       let fields = ['ownerUid', 'ownerName', 'kind', 'name', 'category', 'place', 'date',
                     'storage', 'detail', 'status', 'thumb', 'hasPhoto', 'resolvedAt',
@@ -235,6 +276,7 @@ service cloud.firestore {
         && notBanned()
         && isValidItem(request.resource.data)
         && nameAllowed(request.resource.data.ownerName)
+        && itemTextOk(request.resource.data)
         && request.resource.data.createdAt == request.time
         && limited('item');
 
@@ -242,6 +284,7 @@ service cloud.firestore {
         && notBanned()
         && isValidItem(request.resource.data)
         && (request.resource.data.ownerName == resource.data.ownerName || nameAllowed(request.resource.data.ownerName))
+        && itemTextChangeOk(request.resource.data, resource.data)
         && areImmutableFieldsUnchanged(['ownerUid', 'kind', 'createdAt']);
 
       // 관리자는 오래된 글을 '해결됨'으로 표시할 수 있습니다. (상태만)
@@ -278,7 +321,9 @@ service cloud.firestore {
       let fields = ['itemId', 'itemName', 'itemKind', 'itemThumb', 'ownerUid', 'ownerName',
                     'guestUid', 'guestName', 'members', 'createdAt', 'lastText', 'lastSender',
                     'lastAt', 'ownerReadAt', 'guestReadAt', 'blockedBy', 'leftBy'];
-      return d.keys().hasAll(fields) && d.keys().hasOnly(fields)
+      // ownerSent·guestSent는 나중에 생긴 칸이라 예전 대화에는 없을 수 있습니다.
+      return d.keys().hasAll(fields) && d.keys().hasOnly(fields.concat(['ownerSent', 'guestSent']))
+        && d.get('ownerSent', false) is bool && d.get('guestSent', false) is bool
         && str(d.itemId, 1, 128)
         && str(d.itemName, 1, 40)
         && d.itemKind in ['lost', 'found']
@@ -304,11 +349,15 @@ service cloud.firestore {
       let o = resource.data;
       let changed = changedKeys();
       return changed.hasOnly(['lastText', 'lastSender', 'lastAt', 'ownerReadAt', 'guestReadAt',
-                              'blockedBy', 'leftBy'])
+                              'blockedBy', 'leftBy', 'ownerSent', 'guestSent'])
+        // '메시지를 보냈음' 표시는 자기 것만 true로 (상대가 나에게 사진을 보낼 수 있게 되는 것뿐이라 스스로만 켤 수 있음)
+        && (!changed.hasAny(['ownerSent']) || (uid == o.ownerUid && d.ownerSent == true))
+        && (!changed.hasAny(['guestSent']) || (uid == o.guestUid && d.guestSent == true))
         // 미리보기는 메시지를 보낸 본인이, 차단·나가기가 없는 대화에서만
         && (!changed.hasAny(['lastText', 'lastSender', 'lastAt'])
             || (d.lastSender == uid && d.lastAt == request.time
-                && o.blockedBy == '' && o.leftBy.size() == 0 && notBanned()))
+                && o.blockedBy == '' && o.leftBy.size() == 0 && notBanned()
+                && (d.lastText == o.lastText || clean(d.lastText))))
         // 읽음 표시는 자기 것만
         && (!changed.hasAny(['ownerReadAt']) || (uid == o.ownerUid && d.ownerReadAt == request.time))
         && (!changed.hasAny(['guestReadAt']) || (uid == o.guestUid && d.guestReadAt == request.time))
@@ -351,6 +400,8 @@ service cloud.firestore {
         && request.resource.data.lastSender == ''
         && request.resource.data.blockedBy == ''
         && request.resource.data.leftBy.size() == 0
+        && request.resource.data.get('ownerSent', false) == false
+        && request.resource.data.get('guestSent', false) == false
         && limited('chat');
 
       allow update: if isAuthenticated()
@@ -370,6 +421,13 @@ service cloud.firestore {
       match /messages/{msgId} {
         function chat() {
           return get(chatPath(chatId)).data;
+        }
+
+        // 상대가 이 대화에서 메시지를 보낸 적이 있는지
+        function otherSent() {
+          return request.auth.uid == chat().ownerUid
+            ? chat().get('guestSent', false) == true
+            : chat().get('ownerSent', false) == true;
         }
 
         function isValidMessage(d) {
@@ -397,7 +455,28 @@ service cloud.firestore {
           && isValidMessage(request.resource.data)
           && request.resource.data.sender == request.auth.uid
           && limited('msg')
-          && (request.resource.data.type != 'image' || photoLimited());
+          // 글자 메시지(약속 포함)에는 쓸 수 없는 말이 없어야 하고, 사진은 로그인한 계정이
+          // 상대가 메시지를 보낸 대화에서만 보낼 수 있습니다.
+          && (request.resource.data.type == 'image' || clean(request.resource.data.text))
+          && (request.resource.data.type != 'image' || (photoLimited() && isMember() && otherSent()));
+
+        // 받은 사람은 사진을 신고하면서 바로 가릴 수 있습니다. 한 번 가렸다가 운영자가 다시 보이게 한 사진은 다시 가릴 수 없습니다.
+        allow update: if isAuthenticated()
+          && request.auth.uid in chat().members
+          && resource.data.sender != request.auth.uid
+          && resource.data.type == 'image'
+          && !resource.data.keys().hasAny(['hidden'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hidden', 'hiddenBy', 'hiddenAt'])
+          && request.resource.data.hidden == true
+          && request.resource.data.hiddenBy == request.auth.uid
+          && request.resource.data.hiddenAt == request.time;
+
+        // 관리자는 신고로 가려진 사진을 확인한 뒤 다시 보이게 할 수 있습니다.
+        allow update: if isAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hidden', 'hiddenBy', 'hiddenAt'])
+          && request.resource.data.hidden == false
+          && request.resource.data.hiddenBy == request.auth.uid
+          && request.resource.data.hiddenAt == request.time;
 
         // 관리자는 개인정보 같은 부분을 가릴 수 있습니다. 내용만 바꾸고(사진은 지우기만), 보낸 사람·시간은 그대로입니다.
         allow update: if isAdmin()
@@ -426,7 +505,7 @@ service cloud.firestore {
         && uidString(request.resource.data.targetUid)
         && str(request.resource.data.itemId, 0, 128)
         && str(request.resource.data.chatId, 0, 300)
-        && request.resource.data.reason in ['욕설·비하', '거짓 정보·사기', '개인정보를 물어봄', '광고·도배', '기타']
+        && request.resource.data.reason in ['욕설·비하', '거짓 정보·사기', '개인정보를 물어봄', '광고·도배', '성적·불쾌한 사진', '기타']
         && str(request.resource.data.detail, 0, 500)
         && request.resource.data.at == request.time
         && limited('rep');
@@ -548,13 +627,32 @@ service cloud.firestore {
       // 본인은 제한 여부를 확인할 수 있습니다.
       allow get: if isOwner(uid) || isAdmin();
       allow list: if isAdmin();
-      allow create: if isAdmin()
+      // 기간이 끝난 제한 문서가 남아 있을 수 있어서 덮어쓰기(update)도 허용합니다.
+      allow create, update: if isAdmin()
         && uid != request.auth.uid
         && request.resource.data.keys().hasAll(['reason', 'at', 'by'])
-        && request.resource.data.keys().hasOnly(['reason', 'at', 'by'])
+        && request.resource.data.keys().hasOnly(['reason', 'at', 'by', 'until', 'level'])
         && str(request.resource.data.reason, 1, 100)
         && request.resource.data.at == request.time
-        && request.resource.data.by == request.auth.uid;
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.get('level', 'perm') in ['1d', '7d', 'perm']
+        && (request.resource.data.get('until', null) == null
+            || (request.resource.data.until is timestamp && request.resource.data.until > request.time));
+      allow delete: if isAdmin();
+    }
+
+    // ---------- 경고·제한 기록 ----------
+
+    match /sanctions/{uid} {
+      // 본인은 받은 경고를 확인할 수 있습니다.
+      allow get: if isOwner(uid) || isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && uid != request.auth.uid
+        && request.resource.data.keys().hasOnly(['log', 'at'])
+        && request.resource.data.log is list
+        && request.resource.data.log.size() <= 50
+        && request.resource.data.at == request.time;
       allow delete: if isAdmin();
     }
   }

@@ -276,15 +276,44 @@ final class Ui {
     // ---- 사진 크게 보기 ----
 
     static void showPhoto(Activity a, Bitmap bitmap) {
+        showPhoto(a, bitmap, null, null);
+    }
+
+    /** 사진을 크게 보여 줍니다. actionLabel이 있으면 아래에 버튼을 붙입니다. (받은 사진의 '사진 신고') */
+    static void showPhoto(Activity a, Bitmap bitmap, String actionLabel, Runnable action) {
         if (bitmap == null) return;
         Dialog d = new Dialog(a, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        android.widget.FrameLayout root = new android.widget.FrameLayout(a);
+        root.setBackgroundColor(Color.BLACK);
         ImageView v = new ImageView(a);
         v.setBackgroundColor(Color.BLACK);
         v.setScaleType(ImageView.ScaleType.FIT_CENTER);
         v.setImageBitmap(bitmap);
         v.setContentDescription("사진, 누르면 닫혀요");
         v.setOnClickListener(x -> d.dismiss());
-        d.setContentView(v);
+        root.addView(v, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (actionLabel != null && action != null) {
+            TextView b = new TextView(a);
+            b.setText(actionLabel);
+            b.setTextColor(Color.WHITE);
+            b.setTextSize(15);
+            b.setGravity(android.view.Gravity.CENTER);
+            b.setPadding(dp(a, 20), 0, dp(a, 20), 0);
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setColor(0x8C000000);
+            bg.setStroke(dp(a, 1), 0x73FFFFFF);
+            bg.setCornerRadius(dp(a, 8));
+            b.setBackground(bg);
+            b.setOnClickListener(x -> {
+                d.dismiss();
+                action.run();
+            });
+            android.widget.FrameLayout.LayoutParams p = new android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, dp(a, 44), android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL);
+            p.bottomMargin = dp(a, 32);
+            root.addView(b, p);
+        }
+        d.setContentView(root);
         if (d.getWindow() != null) d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.BLACK));
         d.show();
     }

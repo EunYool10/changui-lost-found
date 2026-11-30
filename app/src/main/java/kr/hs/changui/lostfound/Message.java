@@ -20,6 +20,8 @@ final class Message {
     boolean pending;
     /** 운영자가 개인정보 같은 부분을 가린 메시지 */
     boolean masked;
+    /** 받은 사람이 신고하면서 가린 사진 (두 사람 모두에게 가려져 보임) */
+    boolean hidden;
 
     static Message from(DocumentSnapshot d) {
         Message m = new Message();
@@ -32,6 +34,7 @@ final class Message {
         m.at = Report.millis(d, "at");
         m.pending = d.getMetadata().hasPendingWrites();
         m.masked = Boolean.TRUE.equals(d.getBoolean("masked"));
+        m.hidden = Boolean.TRUE.equals(d.getBoolean("hidden"));
         return m;
     }
 

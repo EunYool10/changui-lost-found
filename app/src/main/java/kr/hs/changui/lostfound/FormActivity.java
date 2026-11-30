@@ -211,6 +211,11 @@ public class FormActivity extends Activity {
         return v.getText().toString().trim();
     }
 
+    /** 고치기 전과 같으면 빈 문자열 (바뀐 칸만 검사하려고) */
+    private static String changed(String now, String before) {
+        return now.equals(before == null ? "" : before) ? "" : now;
+    }
+
     private void showStorageSuggestions() {
         if (isFinishing() || storage.getWindowToken() == null || !storage.hasFocus()) return;
         if (storage.getText().length() == 0) storage.showDropDown();
@@ -449,6 +454,17 @@ public class FormActivity extends Activity {
         if (repo.uid() == null) {
             Ui.toast(this, "서버에 연결하는 중이에요. 잠시 뒤 다시 눌러 주세요.");
             repo.start();
+            return;
+        }
+
+        // 쓸 수 없는 말 (고칠 때는 바뀐 칸만 봅니다)
+        String placeText = text(place), detailText = text(detail), keptText = lost ? "" : kept;
+        String bad = editing == null
+                ? Repo.badWordIn(n, placeText, keptText, detailText)
+                : Repo.badWordIn(changed(n, editing.name), changed(placeText, editing.place),
+                        changed(keptText, editing.storage), changed(detailText, editing.detail));
+        if (!bad.isEmpty()) {
+            Ui.toast(this, Repo.badWordMsg(bad, true));
             return;
         }
 
