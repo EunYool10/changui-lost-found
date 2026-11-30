@@ -83,6 +83,11 @@ final class Repo {
     private Map<String, Object> limits = new HashMap<>();
     /** 운영자가 이용을 제한했으면 그 사유, 아니면 빈 문자열 */
     private String banned = "";
+    /** 제한이 끝나는 시각(ms). 0이면 운영자가 풀 때까지 */
+    private long bannedUntil = 0;
+    private ListenerRegistration sanctionReg;
+    /** 운영자가 보낸 경고 [사유, 시각(ms)] (오래된 것부터) */
+    private final List<Object[]> warns = new ArrayList<>();
     private String listenedUid;
     private String problem;
     /** 앱을 처음 설치해 열었는지 (저장된 계정이 하나도 없었는지) */
@@ -1006,6 +1011,11 @@ final class Repo {
     /** 메시지를 보냅니다. 도배 방지 한도에 걸리면 알리고 false를 돌려줍니다. */
     boolean send(Chat chat, String type, String text, String image) {
         boolean photo = Message.IMAGE.equals(type);
+        String bad = photo ? "" : badWordIn(text);
+        if (!bad.isEmpty()) {
+            fail(badWordMsg(bad, false));
+            return false;
+        }
         Map<String, Object> lim;
         try {
             lim = photo ? limitUpdate("msg", "pic") : limitUpdate("msg");
@@ -1031,6 +1041,8 @@ final class Repo {
         update.put("lastSender", me);
         update.put("lastAt", FieldValue.serverTimestamp());
         update.put(chat.myReadField(me), FieldValue.serverTimestamp());
+        // 내가 메시지를 보냈다고 표시하면 상대도 이 대화에서 사진을 보낼 수 있어요. (자동 안내는 빼고)
+        if (!Message.NOTICE.equals(type)) update.put(chat.mySentField(me), true);
         DocumentReference msgRef = ref.collection("messages").document();
         if (photo) {
             commitWithPhoto(lim, tx -> {
@@ -1086,8 +1098,30 @@ final class Repo {
             if (e != null || d == null || !me.equals(uid())) return;
             String reason = d.exists() ? d.getString("reason") : null;
             String next = d.exists() ? (reason == null || reason.isEmpty() ? "운영 정책 위반" : reason) : "";
-            if (next.equals(banned)) return;
+            com.google.firebase.Timestamp until = d.exists() ? d.getTimestamp("until") : null;
+            long nextUntil = until == null ? 0 : until.toDate().getTime();
+            if (next.equals(banned) && nextUntil == bannedUntil) return;
             banned = next;
+            bannedUntil = nextUntil;
+            // 기간이 끝나면 화면을 다시 그려 제한 안내를 없앱니다.
+            long left = bannedUntil - System.currentTimeMillis();
+            if (left > 0 && left < 7L * 86_400_000L) new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this::notifyListeners, left + 1000);
+            notifyListeners();
+        });
+        sanctionReg = db.collection("sanctions").document(me).addSnapshotListener((d, e) -> {
+            if (e != null || d == null || !me.equals(uid())) return;
+            warns.clear();
+            Object log = d.exists() ? d.get("log") : null;
+            if (log instanceof List) {
+                for (Object x : (List<?>) log) {
+                    if (!(x instanceof Map)) continue;
+                    Map<?, ?> m = (Map<?, ?>) x;
+                    if (!"warn".equals(m.get("kind"))) continue;
+                    Object reason = m.get("reason"), at = m.get("at");
+                    warns.add(new Object[] {reason instanceof String && !((String) reason).isEmpty() ? reason : "운영 정책 위반",
+                            at instanceof Number ? ((Number) at).longValue() : 0L});
+                }
+            }
             notifyListeners();
         });
     }
@@ -1096,21 +1130,104 @@ final class Repo {
         if (banReg != null) banReg.remove();
         banReg = null;
         banned = "";
+        bannedUntil = 0;
+        if (sanctionReg != null) sanctionReg.remove();
+        sanctionReg = null;
+        warns.clear();
         if (limitsReg != null) limitsReg.remove();
         limitsReg = null;
         limits = new HashMap<>();
     }
 
-    /** 이용 제한 사유. 제한되지 않았으면 빈 문자열 */
+    /** 이용 제한 사유. 제한되지 않았거나 기간이 끝났으면 빈 문자열 */
     String bannedReason() {
+        if (bannedUntil > 0 && System.currentTimeMillis() >= bannedUntil) return "";
         return banned;
+    }
+
+    /** 제한이 끝나는 시각(ms). 운영자가 풀 때까지면 0 */
+    long bannedUntil() {
+        return bannedUntil;
+    }
+
+    static String whenText(long millis) {
+        return Dates.brief(millis) + " " + Ui.clock(millis);
+    }
+
+    /** 제한 안내 문장. 기간이 있으면 언제까지인지 알려 줍니다. */
+    String bannedText() {
+        return bannedUntil > 0
+                ? "운영자가 이 계정의 이용을 " + whenText(bannedUntil) + "까지 제한했어요. 그때까지 글을 올리거나 채팅할 수 없어요."
+                : BANNED_TEXT;
     }
 
     /** 이용이 제한된 계정이면 알리고 true를 돌려줍니다. */
     boolean blockedByBan() {
-        if (banned.isEmpty()) return false;
-        fail(BANNED_TEXT);
+        if (bannedReason().isEmpty()) return false;
+        fail(bannedText());
         return true;
+    }
+
+    /** 최근 30일 안에 받은 마지막 경고 [사유, 시각], 없으면 null */
+    Object[] recentWarning() {
+        if (warns.isEmpty()) return null;
+        Object[] w = warns.get(warns.size() - 1);
+        return System.currentTimeMillis() - (long) w[1] < 30L * 86_400_000L ? w : null;
+    }
+
+    /** 아직 보여 주지 않은 새 경고가 있으면 돌려주고 본 것으로 표시합니다. */
+    Object[] takeNewWarning() {
+        if (warns.isEmpty() || uid() == null) return null;
+        Object[] w = warns.get(warns.size() - 1);
+        String key = "warn_seen_" + uid();
+        if ((long) w[1] <= prefs.getLong(key, 0)) return null;
+        prefs.edit().putLong(key, (long) w[1]).apply();
+        return w;
+    }
+
+    // ---- 욕설 자동 차단, 채팅 사진은 로그인한 계정만 ----
+
+    /** 메시지와 글에 쓸 수 없는 말 (서버 규칙 hasBadWord와 같은 목록). 띄어쓰기는 그대로 둬서 '보지 마', '새끼손가락' 같은 말은 통과 */
+    private static final java.util.regex.Pattern BAD_WORD = java.util.regex.Pattern.compile("씨발|씨빨|씨팔|시팔|시발[^점]|ㅅㅂ|ㅆㅂ|병신|븅신|빙신|ㅂㅅ|ㅄ|개새끼|개새기|개색기|개색끼|새끼[^손발줄]|색끼|좆|존나|ㅈㄴ|지랄|ㅈㄹ|미친놈|미친년|또라이|엿먹어|염병|등신|썅|개같|느금마|니애미|fuck|shit|bitch|섹스|쎅스|섹쓰|쎅쓰|야동|질싸|강간|성폭행|몸캠|꼬추|젖꼭지|porn|pussy");
+
+    /** 쓸 수 없는 말이 있으면 그 말을, 없으면 빈 문자열을 돌려줍니다. */
+    static String badWordIn(String... texts) {
+        for (String t : texts) {
+            if (t == null || t.isEmpty()) continue;
+            String n = t.toLowerCase(Locale.ROOT).replaceAll("[\\d._~!@#%&*+=,?/|:;·ㆍ-]", "").replaceAll("\\s+", " ") + " ";
+            java.util.regex.Matcher m = BAD_WORD.matcher(n);
+            if (m.find()) {
+                String w = m.group();
+                return w.startsWith("시발") || w.startsWith("새끼") ? w.substring(0, 2) : w;
+            }
+        }
+        return "";
+    }
+
+    static String badWordMsg(String word, boolean post) {
+        return "'" + word + "' 같은 욕설이나 성적인 말은 " + (post ? "올릴 수 없어요. 고쳐서 다시 올려 주세요." : "보낼 수 없어요. 고쳐서 다시 보내 주세요.");
+    }
+
+    /** 채팅 사진을 보낼 수 있는지: 0 보낼 수 있음, 1 로그인 필요, 2 이메일 인증 필요 */
+    int photoGate() {
+        FirebaseUser u = auth.getCurrentUser();
+        if (u == null || u.isAnonymous()) return 1;
+        if (u.isEmailVerified() || googleEmail() != null || accountEmail() == null) return 0;
+        return 2;
+    }
+
+    /** 다른 곳에서 인증 메일의 링크를 눌렀을 수 있어, 계정 정보를 새로 받아 사진을 보낼 수 있는지 다시 확인합니다. */
+    void recheckPhotoGate(Callback<Integer> cb) {
+        FirebaseUser u = auth.getCurrentUser();
+        if (u == null) {
+            cb.done(1, null);
+            return;
+        }
+        u.reload().addOnCompleteListener(t -> {
+            FirebaseUser f = auth.getCurrentUser();
+            if (f != null && f.isEmailVerified()) f.getIdToken(true).addOnCompleteListener(x -> cb.done(photoGate(), null));
+            else cb.done(photoGate(), null);
+        });
     }
 
     boolean isAdmin() {
@@ -1130,6 +1247,11 @@ final class Repo {
 
     /** 신고는 관리자 페이지에서 처리합니다. 대화 신고면 관리자 페이지에 '신고됨'으로 보이게 표시도 남깁니다. */
     boolean report(String targetUid, String itemId, String chatId, String reason, String detail) {
+        return report(targetUid, itemId, chatId, reason, detail, null);
+    }
+
+    /** hidePhoto: 받은 사진을 신고하면서 바로 가릴 메시지 id (없으면 null) */
+    boolean report(String targetUid, String itemId, String chatId, String reason, String detail, String hidePhoto) {
         Map<String, Object> lim;
         try {
             lim = limitUpdate("rep");
@@ -1146,9 +1268,23 @@ final class Repo {
         m.put("detail", detail);
         m.put("at", FieldValue.serverTimestamp());
         WriteBatch batch = db.batch();
-        batch.set(db.collection("abuseReports").document(), m);
+        DocumentReference repRef = db.collection("abuseReports").document();
+        batch.set(repRef, m);
         batch.set(limitsRef(), lim, SetOptions.merge());
-        batch.commit().addOnFailureListener(e -> fail("신고를 보내지 못했어요."));
+        if (hidePhoto != null && chatId != null && !chatId.isEmpty()) {
+            Map<String, Object> hide = new HashMap<>();
+            hide.put("hidden", true);
+            hide.put("hiddenBy", uid());
+            hide.put("hiddenAt", FieldValue.serverTimestamp());
+            batch.update(chatRef(chatId).collection("messages").document(hidePhoto), hide);
+        }
+        // 대화 신고면 서버가 여러 명의 신고가 쌓였는지 확인합니다. (서로 다른 3명이면 24시간 자동 제한)
+        boolean chatReport = chatId != null && !chatId.isEmpty();
+        batch.commit()
+                .addOnSuccessListener(x -> {
+                    if (chatReport) notifyServer("/report/check", "reportId", repRef.getId());
+                })
+                .addOnFailureListener(e -> fail("신고를 보내지 못했어요."));
         if (chatId != null && !chatId.isEmpty()) {
             Map<String, Object> mark = new HashMap<>();
             mark.put("at", FieldValue.serverTimestamp());

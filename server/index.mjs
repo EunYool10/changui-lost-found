@@ -2,6 +2,7 @@
 // - 카카오 토큰(또는 웹의 인가 코드)을 확인하고 Firebase 로그인용 커스텀 토큰을 만들어 줍니다.
 // - 새 메시지, 비슷한 물건, 문의 답변을 휴대폰 알림(FCM)으로 보냅니다.
 // - 계정 삭제 요청을 받아 그 계정의 글·사진·보낸 메시지·문의와 계정을 지웁니다.
+// - 서로 다른 3명이 대화를 신고하면 그 계정을 24시간 멈추고 관리자에게 알립니다.
 //
 // 환경 변수
 //   FIREBASE_SERVICE_ACCOUNT  Firebase 콘솔 › 프로젝트 설정 › 서비스 계정 › 새 비공개 키 (JSON 전체)
@@ -13,7 +14,7 @@
 import http from 'node:http';
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import { getFirestore, FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
 
 const env = process.env;
@@ -205,6 +206,77 @@ async function notifyItem(t, body) {
   return { sent };
 }
 
+// ---------------- 신고가 쌓이면 자동으로 잠시 제한 ----------------
+// 최근 7일 동안 서로 다른 3명이 대화를 신고하면 그 계정의 글쓰기·채팅을 24시간 멈추고
+// 관리자에게 알립니다. 관리자가 확인한 뒤 풀거나 더 무겁게 조치합니다.
+// 거짓 신고로 남을 막지 못하게, 신고한 사람과 대상이 실제로 같은 대화방에 있고 대상이 그 방에서 메시지를 보낸 신고만 셉니다.
+const AUTO_REPORTERS = 3;
+const AUTO_WINDOW = 7 * 86_400_000;
+const AUTO_HOURS = 24;
+const AUTO_REASON = '여러 명이 대화를 신고해서 운영자가 확인할 때까지 24시간 동안 이용을 멈췄어요.';
+
+const msOf = (t) => (t && typeof t.toMillis === 'function' ? t.toMillis() : 0);
+
+/** 신고한 사람과 대상이 그 대화방에 함께 있고, 대상이 메시지를 보낸 적이 있는지 */
+async function realChatReport(chatId, reporter, target) {
+  if (!idOk(chatId)) return false;
+  const chat = await db.collection('chats').doc(chatId).get();
+  if (!chat.exists) return false;
+  const members = chat.get('members');
+  if (!Array.isArray(members) || !members.includes(reporter) || !members.includes(target)) return false;
+  const sent = await chat.ref.collection('messages').where('sender', '==', target).limit(1).get();
+  return !sent.empty;
+}
+
+async function notifyAdmins(title, body) {
+  for (const email of ADMINS) {
+    const u = await auth.getUserByEmail(email).catch(() => null);
+    if (u) await push(u.uid, title, body, { type: 'admin', tag: 'admin-auto', channel: 'inquiry' }).catch(() => 0);
+  }
+}
+
+/** 신고한 사람이 신고 직후에 부릅니다. 조건이 맞으면 대상의 이용을 24시간 멈춥니다. */
+async function checkReports(t, body) {
+  if (!idOk(body.reportId)) throw fail(400, 'report');
+  const rep = await db.collection('abuseReports').doc(body.reportId).get();
+  if (!rep.exists) throw fail(404, 'no report');
+  const r = rep.data();
+  if (r.reporterUid !== t.uid) throw fail(403, 'not reporter');
+  const target = r.targetUid;
+  if (!idOk(target) || target === t.uid || !r.chatId) return { action: 'none' };
+  // 관리자 계정은 자동으로 막지 않습니다.
+  const targetUser = await auth.getUser(target).catch(() => null);
+  if (targetUser && targetUser.emailVerified && ADMINS.includes(targetUser.email)) return { action: 'none' };
+  // 이미 제한 중이면 그대로 둡니다.
+  const banRef = db.collection('bans').doc(target);
+  const ban = await banRef.get();
+  if (ban.exists && (!ban.get('until') || msOf(ban.get('until')) > Date.now())) return { action: 'none' };
+  // 지난번 자동 제한 뒤에 들어온 신고만 셉니다. (같은 신고로 다시 막지 않게)
+  const sancRef = db.collection('sanctions').doc(target);
+  const sanc = await sancRef.get();
+  const log = sanc.exists && Array.isArray(sanc.get('log')) ? sanc.get('log') : [];
+  const lastAuto = log.filter((x) => x && x.kind === 'auto').reduce((m, x) => Math.max(m, Number(x.at) || 0), 0);
+  const since = Math.max(Date.now() - AUTO_WINDOW, lastAuto);
+  const reports = await db.collection('abuseReports').where('targetUid', '==', target).get();
+  const reporters = new Set();
+  for (const d of reports.docs) {
+    const x = d.data();
+    if (x.status === 'done' || !x.reporterUid || x.reporterUid === target || !x.chatId || reporters.has(x.reporterUid)) continue;
+    if (msOf(x.at) <= since) continue;
+    if (await realChatReport(x.chatId, x.reporterUid, target)) reporters.add(x.reporterUid);
+    if (reporters.size >= AUTO_REPORTERS) break;
+  }
+  if (reporters.size < AUTO_REPORTERS) return { action: 'none' };
+  const now = Date.now();
+  const batch = db.batch();
+  batch.set(banRef, { reason: AUTO_REASON, at: FieldValue.serverTimestamp(), by: 'auto', level: 'auto', until: Timestamp.fromMillis(now + AUTO_HOURS * 3_600_000) });
+  batch.set(sancRef, { log: [...log.slice(-49), { kind: 'auto', reason: `서로 다른 ${reporters.size}명이 신고함`, at: now, by: 'auto' }], at: FieldValue.serverTimestamp() });
+  await batch.commit();
+  console.log('auto restricted', target.slice(0, 6), reporters.size);
+  await notifyAdmins('자동으로 이용을 멈춘 계정이 있어요', `서로 다른 ${reporters.size}명이 신고한 계정을 24시간 멈췄어요. 관리자 페이지에서 확인해 주세요.`);
+  return { action: 'restricted' };
+}
+
 /** 관리자가 문의에 답하면 문의한 사람에게 알립니다. */
 async function notifyInquiry(t, body) {
   if (!isAdmin(t)) throw fail(403, 'not admin');
@@ -266,7 +338,7 @@ async function deleteAccount(t, body) {
   const links = await db.collection('kakaoLinks').where('uid', '==', target).get();
   for (const d of links.docs) ops.push((b) => b.delete(d.ref));
   // 기록
-  for (const col of ['limits', 'consents', 'pushTokens', 'bans']) ops.push((b) => b.delete(db.collection(col).doc(target)));
+  for (const col of ['limits', 'consents', 'pushTokens', 'bans', 'sanctions']) ops.push((b) => b.delete(db.collection(col).doc(target)));
   await commitAll(ops);
   await auth.deleteUser(target).catch((e) => { if (e.code !== 'auth/user-not-found') throw e; });
   console.log('account deleted', target.slice(0, 6), JSON.stringify(counts));
@@ -280,6 +352,7 @@ const ROUTES = {
   '/notify/message': { ipMax: 120, uidMax: 60, auth: true, run: notifyMessage },
   '/notify/item': { ipMax: 30, uidMax: 10, auth: true, run: notifyItem },
   '/notify/inquiry': { ipMax: 30, uidMax: 30, auth: true, run: notifyInquiry },
+  '/report/check': { ipMax: 30, uidMax: 20, auth: true, run: checkReports },
   '/account/delete': { ipMax: 10, uidMax: 3, auth: true, run: deleteAccount },
 };
 

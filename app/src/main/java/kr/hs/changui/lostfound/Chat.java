@@ -25,6 +25,9 @@ final class Chat {
     long guestReadAt;
     String blockedBy = "";
     List<String> leftBy = new ArrayList<>();
+    /** 그 사람이 이 대화에서 메시지를 보낸 적이 있는지 (상대가 보낸 대화에서만 사진을 보낼 수 있어요) */
+    boolean ownerSent;
+    boolean guestSent;
 
     static String idFor(String itemId, String guestUid) {
         return itemId + "_" + guestUid;
@@ -48,6 +51,14 @@ final class Chat {
 
     String myReadField(String uid) {
         return isOwner(uid) ? "ownerReadAt" : "guestReadAt";
+    }
+
+    String mySentField(String uid) {
+        return isOwner(uid) ? "ownerSent" : "guestSent";
+    }
+
+    boolean otherSent(String uid) {
+        return isOwner(uid) ? guestSent : ownerSent;
     }
 
     boolean isUnread(String uid) {
@@ -88,6 +99,8 @@ final class Chat {
         c.ownerReadAt = Report.millis(d, "ownerReadAt");
         c.guestReadAt = Report.millis(d, "guestReadAt");
         c.blockedBy = Report.str(d, "blockedBy");
+        c.ownerSent = Boolean.TRUE.equals(d.getBoolean("ownerSent"));
+        c.guestSent = Boolean.TRUE.equals(d.getBoolean("guestSent"));
         Object left = d.get("leftBy");
         if (left instanceof List) {
             for (Object o : (List<Object>) left) if (o instanceof String) c.leftBy.add((String) o);
