@@ -85,6 +85,10 @@ final class Repo {
     private String banned = "";
     /** 제한이 끝나는 시각(ms). 0이면 운영자가 풀 때까지 */
     private long bannedUntil = 0;
+    /** 제한 단계: '1d' | '7d' | 'perm'(영구 추방) | 'auto' */
+    private String bannedLevel = "";
+    /** 지금 계정의 제한 정보를 서버에서 한 번이라도 받았는지 */
+    private boolean banKnown;
     private ListenerRegistration sanctionReg;
     /** 운영자가 보낸 경고 [사유, 시각(ms)] (오래된 것부터) */
     private final List<Object[]> warns = new ArrayList<>();
@@ -1080,6 +1084,127 @@ final class Repo {
                 .addOnFailureListener(e -> fail("나가지 못했어요."));
     }
 
+    /** 고른 대화에서 한 번에 나갑니다. (대화 정리) */
+    void leaveAll(List<Chat> list, Callback<Boolean> cb) {
+        WriteBatch batch = db.batch();
+        for (Chat c : list) batch.update(chatRef(c.id), "leftBy", FieldValue.arrayUnion(uid()));
+        batch.commit()
+                .addOnSuccessListener(x -> cb.done(true, null))
+                .addOnFailureListener(e -> cb.done(false, "나가지 못했어요. 잠시 뒤 다시 해 주세요."));
+    }
+
+    // ---- 운영자: 경고·제한·영구 추방, 글 삭제 (서버 규칙이 관리자 계정만 허용) ----
+
+    /** 그 계정이 받은 경고·제한 기록 (오래된 것부터) */
+    void loadSanctions(String targetUid, Callback<List<Map<String, Object>>> cb) {
+        db.collection("sanctions").document(targetUid).get()
+                .addOnSuccessListener(d -> {
+                    List<Map<String, Object>> log = new ArrayList<>();
+                    Object raw = d.exists() ? d.get("log") : null;
+                    if (raw instanceof List) {
+                        for (Object x : (List<?>) raw) {
+                            if (!(x instanceof Map)) continue;
+                            Map<String, Object> m = new HashMap<>();
+                            for (Map.Entry<?, ?> e : ((Map<?, ?>) x).entrySet()) m.put(String.valueOf(e.getKey()), e.getValue());
+                            log.add(m);
+                        }
+                    }
+                    cb.done(log, null);
+                })
+                .addOnFailureListener(e -> cb.done(null, "기록을 불러오지 못했어요. 관리자 계정으로 로그인했는지 확인해 주세요."));
+    }
+
+    /** 경고나 제한을 기록하고(본인에게 보임), 제한이면 bans 문서도 씁니다. level: warn | 1d | 7d | perm(영구 추방) */
+    void applySanction(String targetUid, String level, String reason, List<Map<String, Object>> log, Callback<Boolean> cb) {
+        List<Map<String, Object>> next = new ArrayList<>(log.subList(Math.max(0, log.size() - 49), log.size()));
+        Map<String, Object> entry = new HashMap<>();
+        entry.put("kind", level);
+        entry.put("reason", reason);
+        entry.put("at", System.currentTimeMillis());
+        entry.put("by", uid());
+        next.add(entry);
+        Map<String, Object> sanc = new HashMap<>();
+        sanc.put("log", next);
+        sanc.put("at", FieldValue.serverTimestamp());
+        WriteBatch batch = db.batch();
+        batch.set(db.collection("sanctions").document(targetUid), sanc);
+        if (!"warn".equals(level)) {
+            Map<String, Object> ban = new HashMap<>();
+            ban.put("reason", reason);
+            ban.put("at", FieldValue.serverTimestamp());
+            ban.put("by", uid());
+            ban.put("level", level);
+            if (!"perm".equals(level)) {
+                long days = "1d".equals(level) ? 1 : 7;
+                ban.put("until", new Timestamp(new java.util.Date(System.currentTimeMillis() + days * 86_400_000L)));
+            }
+            batch.set(db.collection("bans").document(targetUid), ban);
+        }
+        batch.commit()
+                .addOnSuccessListener(x -> cb.done(true, null))
+                .addOnFailureListener(e -> cb.done(false, "처리하지 못했어요."));
+    }
+
+    /** 관리자가 글을 지웁니다. 지우기 전에 글과 사진을 운영자 보관함(vault)에 남겨요. (웹 관리자 페이지와 같은 모양) */
+    void adminDeleteItem(Report r, Callback<Boolean> cb) {
+        DocumentReference vault = db.collection("vault").document("i_" + r.id);
+        DocumentReference ref = db.collection("items").document(r.id);
+        Runnable delete = () -> {
+            WriteBatch batch = db.batch();
+            batch.delete(ref.collection("photo").document("main"));
+            batch.delete(ref);
+            batch.commit()
+                    .addOnSuccessListener(x -> cb.done(true, null))
+                    .addOnFailureListener(e -> cb.done(false, "삭제하지 못했어요."));
+        };
+        vault.get().addOnSuccessListener(v -> {
+            if (v.exists()) {
+                vault.update("whys", FieldValue.arrayUnion("item-deleted"))
+                        .addOnSuccessListener(x -> delete.run())
+                        .addOnFailureListener(e -> cb.done(false, "보관함에 남기지 못해서 지우지 않았어요."));
+                return;
+            }
+            loadPhoto(r.id, (photo, err) -> {
+                if (err != null && r.hasPhoto) {
+                    cb.done(false, "사진을 불러오지 못해서 지우지 않았어요.");
+                    return;
+                }
+                String image = photo == null ? "" : photo;
+                Map<String, Object> e = new HashMap<>();
+                e.put("kind", "item");
+                e.put("cat", "item");
+                e.put("hasImage", !image.isEmpty());
+                e.put("whys", Collections.singletonList("item-deleted"));
+                e.put("itemId", r.id);
+                e.put("itemName", r.name);
+                e.put("itemKind", r.kind);
+                e.put("sender", r.ownerUid);
+                e.put("senderName", r.ownerName);
+                StringBuilder text = new StringBuilder();
+                if (!r.place.isEmpty()) text.append(r.placeTitle()).append(": ").append(r.place).append('\n');
+                if (!r.date.isEmpty()) text.append(r.dateTitle()).append(": ").append(r.date).append('\n');
+                if (!r.storage.isEmpty()) text.append("맡긴 곳: ").append(r.storage).append('\n');
+                if (!r.detail.isEmpty()) text.append("특징: ").append(r.detail);
+                e.put("text", text.toString().trim());
+                e.put("image", image);
+                e.put("at", r.createdAt);
+                Map<String, Object> item = new HashMap<>();
+                item.put("category", r.category);
+                item.put("place", r.place);
+                item.put("date", r.date);
+                item.put("storage", r.storage);
+                item.put("detail", r.detail);
+                item.put("status", r.status);
+                e.put("item", item);
+                e.put("savedAt", FieldValue.serverTimestamp());
+                e.put("savedBy", uid());
+                vault.set(e)
+                        .addOnSuccessListener(x -> delete.run())
+                        .addOnFailureListener(ex -> cb.done(false, "보관함에 남기지 못해서 지우지 않았어요."));
+            });
+        }).addOnFailureListener(e -> cb.done(false, "보관함을 확인하지 못해서 지우지 않았어요."));
+    }
+
     // ---- 이용 제한, 관리자 ----
 
     static final String BANNED_TEXT = "운영자가 이 계정의 이용을 제한했어요. 글을 올리거나 채팅할 수 없어요.";
@@ -1100,9 +1225,16 @@ final class Repo {
             String next = d.exists() ? (reason == null || reason.isEmpty() ? "운영 정책 위반" : reason) : "";
             com.google.firebase.Timestamp until = d.exists() ? d.getTimestamp("until") : null;
             long nextUntil = until == null ? 0 : until.toDate().getTime();
-            if (next.equals(banned) && nextUntil == bannedUntil) return;
+            String level = d.exists() ? d.getString("level") : null;
+            String nextLevel = d.exists() ? (level == null || level.isEmpty() ? "perm" : level) : "";
+            boolean first = !banKnown;
+            banKnown = true;
+            if (!first && next.equals(banned) && nextUntil == bannedUntil && nextLevel.equals(bannedLevel)) return;
             banned = next;
             bannedUntil = nextUntil;
+            bannedLevel = nextLevel;
+            // 영구 추방이면 다른 화면을 모두 닫고 '영구 추방되었습니다.' 화면만 보여 줍니다.
+            if (expelled()) ExpelledActivity.show(app);
             // 기간이 끝나면 화면을 다시 그려 제한 안내를 없앱니다.
             long left = bannedUntil - System.currentTimeMillis();
             if (left > 0 && left < 7L * 86_400_000L) new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this::notifyListeners, left + 1000);
@@ -1131,6 +1263,8 @@ final class Repo {
         banReg = null;
         banned = "";
         bannedUntil = 0;
+        bannedLevel = "";
+        banKnown = false;
         if (sanctionReg != null) sanctionReg.remove();
         sanctionReg = null;
         warns.clear();
@@ -1148,6 +1282,20 @@ final class Repo {
     /** 제한이 끝나는 시각(ms). 운영자가 풀 때까지면 0 */
     long bannedUntil() {
         return bannedUntil;
+    }
+
+    /** 영구 추방된 계정인지 (기간 없는 'perm' 제한). 앱 화면을 아예 볼 수 없어요. */
+    boolean expelled() {
+        return !banned.isEmpty() && "perm".equals(bannedLevel) && bannedUntil == 0;
+    }
+
+    /** 추방 사유 */
+    String bannedReasonText() {
+        return banned;
+    }
+
+    boolean banKnown() {
+        return banKnown;
     }
 
     static String whenText(long millis) {
@@ -1278,12 +1426,10 @@ final class Repo {
             hide.put("hiddenAt", FieldValue.serverTimestamp());
             batch.update(chatRef(chatId).collection("messages").document(hidePhoto), hide);
         }
-        // 대화 신고면 서버가 여러 명의 신고가 쌓였는지 확인합니다. (서로 다른 3명이면 24시간 자동 제한)
-        boolean chatReport = chatId != null && !chatId.isEmpty();
+        // 서버가 신고된 글·사진을 운영자 보관함에 남기고, 대화 신고면 여러 명의 신고가 쌓였는지 확인합니다.
+        // (서로 다른 3명이면 24시간 자동 제한)
         batch.commit()
-                .addOnSuccessListener(x -> {
-                    if (chatReport) notifyServer("/report/check", "reportId", repRef.getId());
-                })
+                .addOnSuccessListener(x -> notifyServer("/report/check", "reportId", repRef.getId()))
                 .addOnFailureListener(e -> fail("신고를 보내지 못했어요."));
         if (chatId != null && !chatId.isEmpty()) {
             Map<String, Object> mark = new HashMap<>();

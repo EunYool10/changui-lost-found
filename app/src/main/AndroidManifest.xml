@@ -58,6 +58,11 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize|stateHidden" />
 
+        <!-- 영구 추방된 계정에 보이는 화면 -->
+        <activity
+            android:name=".ExpelledActivity"
+            android:exported="false" />
+
         <!-- 알림 받기 -->
         <service
             android:name=".PushService"

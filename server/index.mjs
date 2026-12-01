@@ -3,6 +3,7 @@
 // - 새 메시지, 비슷한 물건, 문의 답변을 휴대폰 알림(FCM)으로 보냅니다.
 // - 계정 삭제 요청을 받아 그 계정의 글·사진·보낸 메시지·문의와 계정을 지웁니다.
 // - 서로 다른 3명이 대화를 신고하면 그 계정을 24시간 멈추고 관리자에게 알립니다.
+// - 신고된 글·사진은 운영자만 보는 보관함(vault)에 남깁니다.
 //
 // 환경 변수
 //   FIREBASE_SERVICE_ACCOUNT  Firebase 콘솔 › 프로젝트 설정 › 서비스 계정 › 새 비공개 키 (JSON 전체)
@@ -128,6 +129,9 @@ async function handleKakao(body) {
 
 /** uid의 휴대폰들로 알림을 보냅니다. 더 이상 쓰지 않는 알림 주소는 지웁니다. */
 async function push(uid, title, body, data) {
+  // 영구 추방된 계정에는 알림도 보내지 않습니다. (앱 화면을 볼 수 없으니까)
+  const ban = await db.collection('bans').doc(uid).get();
+  if (ban.exists && (ban.get('level') || 'perm') === 'perm' && !ban.get('until')) return 0;
   const ref = db.collection('pushTokens').doc(uid);
   const snap = await ref.get();
   const tokens = snap.exists && Array.isArray(snap.get('tokens')) ? snap.get('tokens').filter((t) => typeof t === 'string') : [];
@@ -235,13 +239,69 @@ async function notifyAdmins(title, body) {
   }
 }
 
-/** 신고한 사람이 신고 직후에 부릅니다. 조건이 맞으면 대상의 이용을 24시간 멈춥니다. */
+// ---------------- 운영자 보관함 ----------------
+// 신고된 글·사진과 탈퇴한 계정이 신고된 대화에 보낸 메시지를 운영자만 보는 보관함(vault)에 남깁니다.
+// 앱(web/app/app.js)의 보관함 항목과 같은 모양입니다. 이미 보관된 항목은 처음 남긴 내용을 두고 이유만 더합니다.
+
+/** 보관함에 항목을 만들거나, 이미 있으면 이유(whys)만 더합니다. */
+async function vaultPut(id, entry) {
+  const ref = db.collection('vault').doc(id);
+  try {
+    await ref.create({ ...entry, savedAt: FieldValue.serverTimestamp(), savedBy: 'server' });
+  } catch (e) {
+    if (e.code !== 6) throw e; // 6 = ALREADY_EXISTS
+    await ref.update({ whys: FieldValue.arrayUnion(...entry.whys) });
+  }
+}
+
+function msgEntry(chatId, c, m, msgId, why) {
+  const image = typeof m.image === 'string' ? m.image : '';
+  return {
+    kind: m.type || 'text', cat: image ? 'photo' : 'message', hasImage: !!image, whys: [why],
+    chatId, msgId, chatCreated: msOf(c.createdAt), itemId: c.itemId || '', itemName: c.itemName || '', itemKind: c.itemKind || '',
+    sender: m.sender || '', senderName: m.sender === c.ownerUid ? c.ownerName || '' : m.sender === c.guestUid ? c.guestName || '' : '',
+    text: m.text || '', image, at: msOf(m.at), hiddenByReport: m.hidden === true,
+  };
+}
+
+/** 신고된 글(사진 포함) 또는 신고된 채팅 사진을 보관함에 남깁니다. */
+async function saveEvidence(r) {
+  const photoMsg = typeof r.detail === 'string' && r.detail.startsWith('사진 신고: ') ? r.detail.slice(7).trim() : '';
+  if (r.chatId && photoMsg) {
+    if (!idOk(r.chatId) || !idOk(photoMsg)) return;
+    const chat = await db.collection('chats').doc(r.chatId).get();
+    const msg = await db.collection('chats').doc(r.chatId).collection('messages').doc(photoMsg).get();
+    if (!chat.exists || !msg.exists) return;
+    await vaultPut(`m_${r.chatId}_${photoMsg}`, msgEntry(r.chatId, chat.data(), msg.data(), photoMsg, 'reported'));
+  } else if (!r.chatId && idOk(r.itemId)) {
+    const item = await db.collection('items').doc(r.itemId).get();
+    if (!item.exists) return;
+    const x = item.data();
+    let image = '';
+    if (x.hasPhoto) {
+      const p = await item.ref.collection('photo').doc('main').get();
+      image = p.exists && typeof p.get('data') === 'string' ? p.get('data') : '';
+    }
+    const lost = x.kind === 'lost';
+    const text = [x.place && `${lost ? '잃어버린 곳' : '주운 곳'}: ${x.place}`, x.date && `${lost ? '잃어버린 날' : '주운 날'}: ${x.date}`,
+      x.storage && `맡긴 곳: ${x.storage}`, x.detail && `특징: ${x.detail}`].filter(Boolean).join('\n');
+    await vaultPut('i_' + item.id, {
+      kind: 'item', cat: 'item', hasImage: !!image, whys: ['reported'], itemId: item.id, itemName: x.name || '', itemKind: x.kind || '',
+      sender: x.ownerUid || '', senderName: x.ownerName || '', text, image, at: msOf(x.createdAt),
+      item: { category: x.category || '', place: x.place || '', date: x.date || '', storage: x.storage || '', detail: x.detail || '', status: x.status || '' },
+    });
+  }
+}
+
+/** 신고한 사람이 신고 직후에 부릅니다. 신고된 내용을 보관함에 남기고, 조건이 맞으면 대상의 이용을 24시간 멈춥니다. */
 async function checkReports(t, body) {
   if (!idOk(body.reportId)) throw fail(400, 'report');
   const rep = await db.collection('abuseReports').doc(body.reportId).get();
   if (!rep.exists) throw fail(404, 'no report');
   const r = rep.data();
   if (r.reporterUid !== t.uid) throw fail(403, 'not reporter');
+  // 신고한 뒤에 글이나 사진이 지워져도 운영자가 확인할 수 있게 남깁니다. (실패해도 신고 처리는 계속)
+  await saveEvidence(r).catch((e) => console.error('evidence failed:', e.message));
   const target = r.targetUid;
   if (!idOk(target) || target === t.uid || !r.chatId) return { action: 'none' };
   // 관리자 계정은 자동으로 막지 않습니다.
@@ -316,9 +376,13 @@ async function deleteAccount(t, body) {
     counts.items++;
   }
   // 대화: 내가 보낸 메시지는 지우고, 대화방에는 '탈퇴한 사용자'로 남김
+  // 신고가 들어온 대화라면 지우기 전에 그 메시지를 운영자 보관함에 남깁니다. (신고 처리를 위해)
   const chats = await db.collection('chats').where('members', 'array-contains', target).get();
   for (const c of chats.docs) {
     const msgs = await c.ref.collection('messages').where('sender', '==', target).get();
+    if (msgs.size && (await db.collection('reportedChats').doc(c.id).get()).exists) {
+      for (const m of msgs.docs) await vaultPut(`m_${c.id}_${m.id}`, msgEntry(c.id, c.data(), m.data(), m.id, 'account'));
+    }
     for (const m of msgs.docs) { ops.push((b) => b.delete(m.ref)); counts.messages++; }
     const x = c.data();
     const update = { leftBy: FieldValue.arrayUnion(target) };
