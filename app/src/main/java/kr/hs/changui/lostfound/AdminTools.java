@@ -127,13 +127,13 @@ final class AdminTools {
                 dialog.dismiss();
                 String level = LEVELS[picked];
                 if (!"perm".equals(level)) {
-                    apply(a, repo, targetUid, level, why, log);
+                    apply(a, repo, targetUid, level, why, log, name);
                     return;
                 }
                 new AlertDialog.Builder(a)
                         .setTitle("정말 영구 추방할까요?")
-                        .setMessage(name + " 계정은 앱 화면을 더는 볼 수 없고 '영구 추방되었습니다.'만 보게 돼요. 웹 관리자 페이지의 '이용 제한'에서 풀 수 있어요.")
-                        .setPositiveButton("영구 추방", (d, w) -> apply(a, repo, targetUid, level, why, log))
+                        .setMessage(name + " 계정은 앱 화면을 더는 볼 수 없고 '영구 추방되었습니다.'와 추방 번호만 보게 돼요. 웹 관리자 페이지의 '추방 명단'에서 풀 수 있어요.")
+                        .setPositiveButton("영구 추방", (d, w) -> apply(a, repo, targetUid, level, why, log, name))
                         .setNegativeButton("취소", null)
                         .show();
             }));
@@ -141,10 +141,21 @@ final class AdminTools {
         });
     }
 
-    private static void apply(Activity a, Repo repo, String uid, String level, String reason, List<Map<String, Object>> log) {
-        repo.applySanction(uid, level, reason, log, (ok, err) -> Ui.toast(a, Boolean.TRUE.equals(ok)
-                ? ("warn".equals(level) ? "경고를 보냈어요." : "perm".equals(level) ? "영구 추방했어요." : "이용을 제한했어요.")
-                : err));
+    private static void apply(Activity a, Repo repo, String uid, String level, String reason, List<Map<String, Object>> log, String nick) {
+        repo.applySanction(uid, level, reason, log, nick, (caseId, err) -> {
+            if (caseId == null) {
+                Ui.toast(a, err);
+            } else if (!caseId.isEmpty()) {
+                if (a.isFinishing()) return;
+                new AlertDialog.Builder(a)
+                        .setTitle("영구 추방했어요")
+                        .setMessage("추방 번호는 " + caseId + "예요. 이의신청이 오면 웹 관리자 페이지의 '추방 명단'에서 이 번호로 찾을 수 있어요.")
+                        .setPositiveButton("확인", null)
+                        .show();
+            } else {
+                Ui.toast(a, "warn".equals(level) ? "경고를 보냈어요." : "이용을 제한했어요.");
+            }
+        });
     }
 
     /** 관리자가 글을 지웁니다. 내용과 사진은 운영자 보관함에 남아요. */

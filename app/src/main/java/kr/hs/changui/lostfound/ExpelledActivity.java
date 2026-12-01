@@ -16,6 +16,8 @@ public class ExpelledActivity extends Activity implements Repo.Listener {
 
     private Repo repo;
     private TextView reason;
+    private TextView code;
+    private TextView contact;
 
     /** 지금 열린 화면을 모두 닫고 이 화면을 엽니다. */
     static void show(Context c) {
@@ -54,10 +56,28 @@ public class ExpelledActivity extends Activity implements Repo.Listener {
         reason.setPadding(0, Ui.dp(this, 8), 0, 0);
         box.addView(reason);
 
-        TextView contact = text(13, R.color.text3);
-        contact.setText("잘못된 조치라고 생각하면 " + CONTACT + "로 알려 주세요.");
-        contact.setPadding(0, Ui.dp(this, 22), 0, 0);
+        // 추방 번호: 이의신청할 때 적는 번호. 누르면 복사돼요.
+        code = text(20, R.color.text);
+        code.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        code.setBackgroundResource(R.drawable.bg_section);
+        int cp = Ui.dp(this, 12);
+        code.setPadding(cp, cp, cp, cp);
+        code.setTextIsSelectable(true);
+        code.setOnClickListener(v -> copyCode());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = Ui.dp(this, 20);
+        box.addView(code, lp);
+
+        contact = text(13, R.color.text3);
+        contact.setPadding(0, Ui.dp(this, 14), 0, 0);
         box.addView(contact);
+
+        android.widget.Button mail = new android.widget.Button(this, null, 0, R.style.Button_Secondary);
+        mail.setText("이메일로 이의신청");
+        mail.setOnClickListener(v -> sendMail());
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, Ui.dp(this, 48));
+        mp.topMargin = Ui.dp(this, 14);
+        box.addView(mail, mp);
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -103,5 +123,30 @@ public class ExpelledActivity extends Activity implements Repo.Listener {
         }
         String r = repo.bannedReasonText();
         reason.setText(r.isEmpty() ? "" : "사유: " + r);
+        String c = repo.bannedCase();
+        code.setVisibility(c.isEmpty() ? android.view.View.GONE : android.view.View.VISIBLE);
+        code.setText("추방 번호  " + c);
+        contact.setText("잘못된 조치라고 생각하면 " + (c.isEmpty() ? "" : "위 추방 번호를 적어 ") + CONTACT + "로 이의신청해 주세요.");
+    }
+
+    private void copyCode() {
+        String c = repo.bannedCase();
+        if (c.isEmpty()) return;
+        android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("추방 번호", c));
+        Ui.toast(this, "추방 번호를 복사했어요.");
+    }
+
+    /** 이메일 앱을 열고 제목과 본문에 추방 번호를 넣어 둡니다. */
+    private void sendMail() {
+        String c = repo.bannedCase().isEmpty() ? "없음" : repo.bannedCase();
+        Intent i = new Intent(Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:" + CONTACT))
+                .putExtra(Intent.EXTRA_SUBJECT, "[이의신청] 추방 번호 " + c)
+                .putExtra(Intent.EXTRA_TEXT, "추방 번호: " + c + "\n이의신청 이유:\n");
+        try {
+            startActivity(i);
+        } catch (android.content.ActivityNotFoundException e) {
+            Ui.toast(this, "이메일 앱이 없어요. " + CONTACT + "로 보내 주세요.");
+        }
     }
 }
