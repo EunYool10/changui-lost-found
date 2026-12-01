@@ -103,6 +103,8 @@ public class ChatActivity extends Activity implements Repo.Listener {
         findViewById(R.id.menu_report).setOnClickListener(v -> reportUser());
         findViewById(R.id.menu_block).setOnClickListener(v -> toggleBlock());
         findViewById(R.id.menu_leave).setOnClickListener(v -> leave());
+        findViewById(R.id.menu_admin_sanction).setOnClickListener(v -> adminSanction(false));
+        findViewById(R.id.menu_admin_expel).setOnClickListener(v -> adminSanction(true));
 
         if (Build.VERSION.SDK_INT >= 33) {
             OnBackInvokedCallback cb = this::back;
@@ -114,6 +116,10 @@ public class ChatActivity extends Activity implements Repo.Listener {
     @Override
     protected void onStart() {
         super.onStart();
+        if (repo.expelled()) {
+            ExpelledActivity.show(this);
+            return;
+        }
         repo.addListener(this);
         openChatId = chatId;
         PushService.cancel(this, chatId);
@@ -231,6 +237,14 @@ public class ChatActivity extends Activity implements Repo.Listener {
         block.setVisibility(blockedByOther ? View.GONE : View.VISIBLE);
         block.setText(me.equals(chat.blockedBy) ? "차단 풀기" : "차단하기");
         findViewById(R.id.menu_meet).setVisibility(closed == null ? View.VISIBLE : View.GONE);
+        findViewById(R.id.menu_admin).setVisibility(repo.isAdmin() ? View.VISIBLE : View.GONE);
+    }
+
+    /** 운영자: 대화 상대를 경고·제한하거나 영구 추방합니다. */
+    private void adminSanction(boolean expel) {
+        if (chat == null || !repo.isAdmin()) return;
+        closeDrawer();
+        AdminTools.sanction(this, chat.otherUid(me), chat.otherName(me), expel);
     }
 
     private void openItem() {

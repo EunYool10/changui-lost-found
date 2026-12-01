@@ -317,6 +317,39 @@
                     style="@style/DrawerRow"
                     android:text="채팅방 나가기"
                     android:textColor="@color/danger" />
+
+                <!-- 운영자 계정에만 보여요 -->
+                <LinearLayout
+                    android:id="@+id/menu_admin"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <View style="@style/Divider" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:paddingStart="20dp"
+                        android:paddingTop="14dp"
+                        android:paddingBottom="2dp"
+                        android:text="운영자"
+                        android:textColor="@color/text3"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/menu_admin_sanction"
+                        style="@style/DrawerRow"
+                        android:text="상대 경고·제한" />
+
+                    <TextView
+                        android:id="@+id/menu_admin_expel"
+                        style="@style/DrawerRow"
+                        android:text="상대 영구 추방"
+                        android:textColor="@color/danger" />
+                </LinearLayout>
             </LinearLayout>
         </ScrollView>
     </LinearLayout>

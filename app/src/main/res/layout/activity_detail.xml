@@ -150,6 +150,45 @@
                     android:textColor="@color/danger"
                     android:textSize="15sp" />
             </LinearLayout>
+
+            <!-- 운영자 계정에만 보여요 -->
+            <TextView
+                android:id="@+id/admin_header"
+                style="@style/Text.SectionHeader"
+                android:text="운영자"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:id="@+id/admin_box"
+                style="@style/Section"
+                android:paddingTop="1px"
+                android:paddingBottom="1px"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/admin_sanction"
+                    style="@style/DrawerRow"
+                    android:paddingStart="16dp"
+                    android:text="올린 사람 경고·제한" />
+
+                <View style="@style/Divider.Inset" />
+
+                <TextView
+                    android:id="@+id/admin_expel"
+                    style="@style/DrawerRow"
+                    android:paddingStart="16dp"
+                    android:text="올린 사람 영구 추방"
+                    android:textColor="@color/danger" />
+
+                <View style="@style/Divider.Inset" />
+
+                <TextView
+                    android:id="@+id/admin_delete"
+                    style="@style/DrawerRow"
+                    android:paddingStart="16dp"
+                    android:text="글 삭제 (보관함에 남아요)"
+                    android:textColor="@color/danger" />
+            </LinearLayout>
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

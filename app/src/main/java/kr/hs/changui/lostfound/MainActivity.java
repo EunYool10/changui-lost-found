@@ -54,11 +54,12 @@ public class MainActivity extends Activity implements Repo.Listener {
                     {"개인정보는 보내지 않기", "전화번호, 주소, 학번은 채팅으로 보내지 마세요."},
                     {"사람 많은 곳에서 만나기", "교무실 앞처럼 학교 안에서 사람이 많은 곳에서 만나요."},
                     {"불쾌하면 신고·차단", "채팅방 오른쪽 위 메뉴에서 신고하거나 차단할 수 있어요."},
-                    {"운영자가 대화를 확인해요", "괴롭힘이나 사기를 막기 위해 운영자가 모든 대화를 볼 수 있어요. 욕설이나 부적절한 말은 운영자가 가릴 수 있어요."}},
+                    {"운영자가 대화를 확인해요", "괴롭힘이나 사기를 막기 위해 운영자가 모든 대화를 볼 수 있어요. 욕설이나 부적절한 말은 운영자가 가리거나 지울 수 있고, 원래 내용은 운영자만 보는 보관함에 남아요."}},
     };
     static final String[][] FAQ = {
             {"로그인해야 하나요?", "아니요. 앱을 열면 익명 계정이 자동으로 만들어져서 바로 쓸 수 있어요. 원하면 아래 '계정'에서 이메일로 가입하거나 Google·카카오로 로그인할 수 있어요."},
-            {"운영자가 채팅을 볼 수 있나요?", "네. 괴롭힘이나 사기를 막기 위해 운영자는 모든 대화를 읽을 수 있어요. 욕설이나 부적절한 말은 가릴 수 있고, 대화에 메시지를 보내지는 않아요."},
+            {"운영자가 채팅을 볼 수 있나요?", "네. 괴롭힘이나 사기를 막기 위해 운영자는 모든 대화를 읽을 수 있어요. 욕설이나 부적절한 말은 가리거나 지울 수 있고, 대화에 메시지를 보내지는 않아요. 운영자가 가리거나 지운 메시지, 신고된 사진과 글은 운영자만 보는 보관함에 남아요."},
+            {"대화 목록을 한 번에 정리할 수 있나요?", "네. '채팅' 탭 오른쪽 위 '정리'를 누르고 나갈 대화를 고른 뒤 '나가기'를 누르면 돼요. '모두 선택'도 있어요."},
             {"닉네임은 어떻게 바꾸나요?", "아래 '내 정보'에서 바꿀 수 있어요. 실명이나 학번은 쓰지 마세요."},
             {"앱을 지우면 어떻게 되나요?", "가입하지 않았다면 익명 계정과 대화 목록이 사라져요. 이메일·Google·카카오로 로그인해 두면 다시 로그인해서 이어서 쓸 수 있어요."},
             {"비밀번호를 잊었다면요?", "아래 '계정'을 눌러 로그인 화면의 '비밀번호 찾기'에서 재설정 메일을 받을 수 있어요. 로그인한 뒤에는 '비밀번호 변경'으로 바꿀 수 있어요."},
@@ -183,6 +184,10 @@ public class MainActivity extends Activity implements Repo.Listener {
     }
 
     private void render() {
+        if (repo.expelled()) {
+            ExpelledActivity.show(this);
+            return;
+        }
         renderNotice();
         renderHome();
         foundPage.refresh();
@@ -202,7 +207,7 @@ public class MainActivity extends Activity implements Repo.Listener {
         if (w == null) return;
         new AlertDialog.Builder(this)
                 .setTitle("운영자 경고를 받았어요")
-                .setMessage("사유: " + w[0] + "\n\n같은 일이 되풀이되면 글쓰기와 채팅이 1일, 7일 또는 계속 제한될 수 있어요. "
+                .setMessage("사유: " + w[0] + "\n\n같은 일이 되풀이되면 글쓰기와 채팅이 1일이나 7일 동안 막히거나 영구 추방될 수 있어요. "
                         + "자세한 기준은 '이용 방법' › '운영 정책'에서 볼 수 있어요.")
                 .setPositiveButton("확인", null)
                 .show();
@@ -249,7 +254,7 @@ public class MainActivity extends Activity implements Repo.Listener {
             case TAB_CHATS:
                 Ui.appBar(this, "채팅", null);
                 Ui.appBarIcon(this, 0, null, null);
-                Ui.appBarAction(this, null, null);
+                Ui.appBarAction(this, "정리", this::cleanupChats);
                 break;
             case TAB_ME:
                 Ui.appBar(this, getString(R.string.nav_me), null);
@@ -398,6 +403,55 @@ public class MainActivity extends Activity implements Repo.Listener {
 
     private void renderChats() {
         chatAdapter.set(repo.chats());
+    }
+
+    /** 대화 정리: 여러 대화를 골라 한 번에 나갑니다. */
+    private void cleanupChats() {
+        List<Chat> list = new ArrayList<>(repo.chats());
+        if (list.isEmpty()) {
+            Ui.toast(this, "정리할 대화가 없어요.");
+            return;
+        }
+        String me = repo.uid();
+        String[] labels = new String[list.size()];
+        for (int i = 0; i < labels.length; i++) labels[i] = list.get(i).otherName(me) + " · " + list.get(i).itemName;
+        boolean[] picked = new boolean[labels.length];
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("나갈 대화를 고르세요")
+                .setMultiChoiceItems(labels, picked, (d, which, on) -> picked[which] = on)
+                .setPositiveButton("나가기", null)
+                .setNeutralButton("모두 선택", null)
+                .setNegativeButton("취소", null)
+                .create();
+        dialog.setOnShowListener(x -> {
+            android.widget.Button all = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
+            all.setOnClickListener(v -> {
+                boolean every = true;
+                for (boolean p : picked) every &= p;
+                for (int i = 0; i < picked.length; i++) {
+                    picked[i] = !every;
+                    dialog.getListView().setItemChecked(i, !every);
+                }
+                all.setText(every ? "모두 선택" : "모두 풀기");
+            });
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                List<Chat> chosen = new ArrayList<>();
+                for (int i = 0; i < picked.length; i++) if (picked[i]) chosen.add(list.get(i));
+                if (chosen.isEmpty()) {
+                    Ui.toast(this, "나갈 대화를 먼저 골라 주세요.");
+                    return;
+                }
+                dialog.dismiss();
+                new AlertDialog.Builder(this)
+                        .setTitle("대화 " + chosen.size() + "개에서 나갈까요?")
+                        .setMessage("내 대화 목록에서 사라지고, 상대도 그 대화에 더 이상 메시지를 보낼 수 없어요.")
+                        .setPositiveButton("나가기", (d, w) -> repo.leaveAll(chosen, (ok, err) ->
+                                Ui.toast(this, Boolean.TRUE.equals(ok) ? "대화 " + chosen.size() + "개에서 나갔어요." : err)))
+                        .setNegativeButton("취소", null)
+                        .show();
+            });
+        });
+        dialog.show();
     }
 
     private final class ChatAdapter extends BaseAdapter {

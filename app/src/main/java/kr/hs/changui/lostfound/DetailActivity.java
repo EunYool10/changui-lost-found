@@ -44,6 +44,16 @@ public class DetailActivity extends Activity implements Repo.Listener {
             if (report != null) Ui.share(this, report, photo);
         });
         findViewById(R.id.btn_bottom).setOnClickListener(v -> bottomAction());
+        // 운영자 메뉴 (관리자 계정에만 보여요)
+        findViewById(R.id.admin_sanction).setOnClickListener(v -> {
+            if (report != null) AdminTools.sanction(this, report.ownerUid, report.ownerName, false);
+        });
+        findViewById(R.id.admin_expel).setOnClickListener(v -> {
+            if (report != null) AdminTools.sanction(this, report.ownerUid, report.ownerName, true);
+        });
+        findViewById(R.id.admin_delete).setOnClickListener(v -> {
+            if (report != null) AdminTools.deleteItem(this, report, this::finish);
+        });
         findViewById(R.id.detail_photo).setOnClickListener(v ->
                 Ui.showPhoto(this, Photos.decode("full" + id, photo, 2048)));
 
@@ -62,6 +72,10 @@ public class DetailActivity extends Activity implements Repo.Listener {
     @Override
     protected void onStart() {
         super.onStart();
+        if (repo.expelled()) {
+            ExpelledActivity.show(this);
+            return;
+        }
         repo.addListener(this);
         repo.start();
         load();
@@ -144,6 +158,9 @@ public class DetailActivity extends Activity implements Repo.Listener {
 
         TextView bottom = findViewById(R.id.btn_bottom);
         bottom.setText(mine ? "삭제하기" : "이 글 신고하기");
+        boolean admin = repo.isAdmin() && !mine;
+        findViewById(R.id.admin_header).setVisibility(admin ? View.VISIBLE : View.GONE);
+        findViewById(R.id.admin_box).setVisibility(admin ? View.VISIBLE : View.GONE);
     }
 
     private void addField(LayoutInflater inflater, LinearLayout table, String label, String value) {
