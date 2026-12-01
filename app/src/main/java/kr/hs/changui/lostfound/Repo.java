@@ -89,6 +89,8 @@ final class Repo {
     private String bannedLevel = "";
     /** 지금 계정의 제한 정보를 서버에서 한 번이라도 받았는지 */
     private boolean banKnown;
+    /** 영구 추방 번호 (A-000001), 없으면 "" */
+    private String bannedCase = "";
     private ListenerRegistration sanctionReg;
     /** 운영자가 보낸 경고 [사유, 시각(ms)] (오래된 것부터) */
     private final List<Object[]> warns = new ArrayList<>();
@@ -1114,8 +1116,11 @@ final class Repo {
                 .addOnFailureListener(e -> cb.done(null, "기록을 불러오지 못했어요. 관리자 계정으로 로그인했는지 확인해 주세요."));
     }
 
-    /** 경고나 제한을 기록하고(본인에게 보임), 제한이면 bans 문서도 씁니다. level: warn | 1d | 7d | perm(영구 추방) */
-    void applySanction(String targetUid, String level, String reason, List<Map<String, Object>> log, Callback<Boolean> cb) {
+    /**
+     * 경고나 제한을 기록하고(본인에게 보임), 제한이면 bans 문서도 씁니다. level: warn | 1d | 7d | perm(영구 추방)
+     * 영구 추방이면 추방 번호(A-000001부터 차례로)를 붙이고 추방 명단(expulsions)에 남겨요. 성공하면 추방 번호(아니면 "")를 돌려줍니다.
+     */
+    void applySanction(String targetUid, String level, String reason, List<Map<String, Object>> log, String nick, Callback<String> cb) {
         List<Map<String, Object>> next = new ArrayList<>(log.subList(Math.max(0, log.size() - 49), log.size()));
         Map<String, Object> entry = new HashMap<>();
         entry.put("kind", level);
@@ -1126,6 +1131,39 @@ final class Repo {
         Map<String, Object> sanc = new HashMap<>();
         sanc.put("log", next);
         sanc.put("at", FieldValue.serverTimestamp());
+        if ("perm".equals(level)) {
+            DocumentReference counter = db.collection("config").document("expelCounter");
+            String me = uid();
+            db.runTransaction(tx -> {
+                DocumentSnapshot c = tx.get(counter);
+                Long cur = c.exists() ? c.getLong("n") : null;
+                long n = (cur == null ? 0 : cur) + 1;
+                String caseId = String.format(Locale.ROOT, "A-%06d", n);
+                Map<String, Object> cnt = new HashMap<>();
+                cnt.put("n", n);
+                tx.set(counter, cnt);
+                Map<String, Object> rec = new HashMap<>();
+                rec.put("n", n);
+                rec.put("uid", targetUid);
+                rec.put("name", nick == null ? "" : nick.length() > 40 ? nick.substring(0, 40) : nick);
+                rec.put("reason", reason);
+                rec.put("at", FieldValue.serverTimestamp());
+                rec.put("by", me);
+                tx.set(db.collection("expulsions").document(caseId), rec);
+                entry.put("caseId", caseId);
+                tx.set(db.collection("sanctions").document(targetUid), sanc);
+                Map<String, Object> ban = new HashMap<>();
+                ban.put("reason", reason);
+                ban.put("at", FieldValue.serverTimestamp());
+                ban.put("by", me);
+                ban.put("level", level);
+                ban.put("caseId", caseId);
+                tx.set(db.collection("bans").document(targetUid), ban);
+                return caseId;
+            }).addOnSuccessListener(caseId -> cb.done(caseId, null))
+                    .addOnFailureListener(e -> cb.done(null, "처리하지 못했어요."));
+            return;
+        }
         WriteBatch batch = db.batch();
         batch.set(db.collection("sanctions").document(targetUid), sanc);
         if (!"warn".equals(level)) {
@@ -1134,15 +1172,13 @@ final class Repo {
             ban.put("at", FieldValue.serverTimestamp());
             ban.put("by", uid());
             ban.put("level", level);
-            if (!"perm".equals(level)) {
-                long days = "1d".equals(level) ? 1 : 7;
-                ban.put("until", new Timestamp(new java.util.Date(System.currentTimeMillis() + days * 86_400_000L)));
-            }
+            long days = "1d".equals(level) ? 1 : 7;
+            ban.put("until", new Timestamp(new java.util.Date(System.currentTimeMillis() + days * 86_400_000L)));
             batch.set(db.collection("bans").document(targetUid), ban);
         }
         batch.commit()
-                .addOnSuccessListener(x -> cb.done(true, null))
-                .addOnFailureListener(e -> cb.done(false, "처리하지 못했어요."));
+                .addOnSuccessListener(x -> cb.done("", null))
+                .addOnFailureListener(e -> cb.done(null, "처리하지 못했어요."));
     }
 
     /** 관리자가 글을 지웁니다. 지우기 전에 글과 사진을 운영자 보관함(vault)에 남겨요. (웹 관리자 페이지와 같은 모양) */
@@ -1227,14 +1263,19 @@ final class Repo {
             long nextUntil = until == null ? 0 : until.toDate().getTime();
             String level = d.exists() ? d.getString("level") : null;
             String nextLevel = d.exists() ? (level == null || level.isEmpty() ? "perm" : level) : "";
+            String cid = d.exists() ? d.getString("caseId") : null;
+            String nextCase = cid == null ? "" : cid;
             boolean first = !banKnown;
             banKnown = true;
-            if (!first && next.equals(banned) && nextUntil == bannedUntil && nextLevel.equals(bannedLevel)) return;
+            if (!first && next.equals(banned) && nextUntil == bannedUntil && nextLevel.equals(bannedLevel)
+                    && nextCase.equals(bannedCase)) return;
+            boolean wasExpelled = expelled();
             banned = next;
             bannedUntil = nextUntil;
             bannedLevel = nextLevel;
+            bannedCase = nextCase;
             // 영구 추방이면 다른 화면을 모두 닫고 '영구 추방되었습니다.' 화면만 보여 줍니다.
-            if (expelled()) ExpelledActivity.show(app);
+            if (expelled() && !wasExpelled) ExpelledActivity.show(app);
             // 기간이 끝나면 화면을 다시 그려 제한 안내를 없앱니다.
             long left = bannedUntil - System.currentTimeMillis();
             if (left > 0 && left < 7L * 86_400_000L) new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(this::notifyListeners, left + 1000);
@@ -1265,6 +1306,7 @@ final class Repo {
         bannedUntil = 0;
         bannedLevel = "";
         banKnown = false;
+        bannedCase = "";
         if (sanctionReg != null) sanctionReg.remove();
         sanctionReg = null;
         warns.clear();
@@ -1296,6 +1338,11 @@ final class Repo {
 
     boolean banKnown() {
         return banKnown;
+    }
+
+    /** 영구 추방 번호 (이의신청할 때 적는 번호), 없으면 "" */
+    String bannedCase() {
+        return bannedCase;
     }
 
     static String whenText(long millis) {
