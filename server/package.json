@@ -8,6 +8,6 @@
     "start": "node index.mjs"
   },
   "dependencies": {
-    "firebase-admin": "13.10.0"
+    "firebase-admin": "14.7.0"
   }
 }
