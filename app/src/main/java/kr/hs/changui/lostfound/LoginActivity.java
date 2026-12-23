@@ -36,18 +36,11 @@ import androidx.credentials.exceptions.NoCredentialException;
 
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption;
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential;
-import com.kakao.sdk.auth.model.OAuthToken;
-import com.kakao.sdk.common.model.ClientError;
-import com.kakao.sdk.common.model.ClientErrorCause;
-import com.kakao.sdk.user.UserApiClient;
 
 import java.util.concurrent.Executor;
 
-import kotlin.Unit;
-import kotlin.jvm.functions.Function2;
-
 /**
- * 로그인 모달. 이메일 로그인, Google·카카오 로그인, 이메일 회원가입, 비밀번호 찾기, 비밀번호 변경을
+ * 로그인 모달. 이메일 로그인, Google 로그인, 이메일 회원가입, 비밀번호 찾기, 비밀번호 변경을
  * 카드 하나에서 모드만 바꿔 보여 줍니다. 가입·로그인은 모두 선택이에요.
  */
 public class LoginActivity extends Activity {
@@ -135,7 +128,6 @@ public class LoginActivity extends Activity {
         findViewById(R.id.btn_close).setOnClickListener(v -> finish());
         findViewById(R.id.btn_skip).setOnClickListener(v -> finish());
         findViewById(R.id.btn_google).setOnClickListener(v -> googleLogin());
-        findViewById(R.id.btn_kakao).setOnClickListener(v -> kakaoLogin());
         findViewById(R.id.btn_forgot).setOnClickListener(v -> setMode(RESET));
         setupConsent();
         findViewById(R.id.bottom_link).setOnClickListener(v -> {
@@ -227,7 +219,6 @@ public class LoginActivity extends Activity {
         findViewById(R.id.btn_skip).setVisibility(first && login ? View.VISIBLE : View.GONE);
         String last = repo.lastLogin();
         findViewById(R.id.recent_google).setVisibility("google".equals(last) ? View.VISIBLE : View.GONE);
-        findViewById(R.id.recent_kakao).setVisibility("kakao".equals(last) ? View.VISIBLE : View.GONE);
         done.setVisibility(View.GONE);
         error.setVisibility(View.GONE);
 
@@ -261,9 +252,9 @@ public class LoginActivity extends Activity {
         findViewById(R.id.view_terms).setOnClickListener(v -> Legal.show(this, Legal.TERMS));
         findViewById(R.id.view_privacy).setOnClickListener(v -> Legal.show(this, Legal.PRIVACY));
 
-        // 로그인 창: Google·카카오로 처음 로그인하면 가입이라는 안내와 약관 링크
+        // 로그인 창: Google로 처음 로그인하면 가입이라는 안내와 약관 링크
         TextView notice = findViewById(R.id.legal_notice);
-        SpannableStringBuilder s = new SpannableStringBuilder("Google·카카오로 처음 로그인하면 가입돼요. 계속하면 ");
+        SpannableStringBuilder s = new SpannableStringBuilder("Google로 처음 로그인하면 가입돼요. 계속하면 ");
         appendLink(s, "이용약관", Legal.TERMS);
         s.append("과 ");
         appendLink(s, "개인정보 처리방침", Legal.PRIVACY);
@@ -343,7 +334,7 @@ public class LoginActivity extends Activity {
     }
 
     private boolean hasAnonymousData() {
-        if (repo.accountEmail() != null || repo.googleEmail() != null || repo.kakaoLinked()) return false;
+        if (repo.accountEmail() != null || repo.googleEmail() != null) return false;
         if (!repo.chats().isEmpty()) return true;
         for (Report r : repo.items()) if (r.isMine(repo.uid())) return true;
         return false;
@@ -522,52 +513,5 @@ public class LoginActivity extends Activity {
         }
     }
 
-    // ---- 카카오 ----
 
-    private void kakaoLogin() {
-        if (!LostFoundApp.kakaoReady(this)) {
-            showError("카카오 로그인은 준비 중이에요. Google이나 이메일로 먼저 이용해 주세요.");
-            return;
-        }
-        if (repo.uid() == null) { showError("서버에 연결하는 중이에요. 잠시 뒤 다시 눌러 주세요."); return; }
-        UserApiClient client = UserApiClient.getInstance();
-        Function2<OAuthToken, Throwable, Unit> account = (token, e) -> {
-            if (e != null) {
-                if (!isCancel(e)) showError("카카오 로그인을 하지 못했어요.");
-            } else if (token != null) {
-                onKakaoToken(token.getAccessToken());
-            }
-            return Unit.INSTANCE;
-        };
-        if (client.isKakaoTalkLoginAvailable(this)) {
-            client.loginWithKakaoTalk(this, (token, e) -> {
-                if (e != null) {
-                    // 카카오톡에 로그인돼 있지 않으면 카카오 계정 로그인으로 넘어갑니다.
-                    if (!isCancel(e)) client.loginWithKakaoAccount(this, account);
-                } else if (token != null) {
-                    onKakaoToken(token.getAccessToken());
-                }
-                return Unit.INSTANCE;
-            });
-        } else {
-            client.loginWithKakaoAccount(this, account);
-        }
-    }
-
-    private static boolean isCancel(Throwable e) {
-        return e instanceof ClientError && ((ClientError) e).getReason() == ClientErrorCause.Cancelled;
-    }
-
-    private void onKakaoToken(String accessToken) {
-        String label = main.getText().toString();
-        setBusy(true, label);
-        Ui.toast(this, "카카오 계정을 확인하고 있어요. 처음에는 30초쯤 걸릴 수 있어요.");
-        repo.signInKakao(accessToken, (r, e) -> {
-            setBusy(false, label);
-            if (e != null) { showError(e); return; }
-            repo.recordConsent("kakao");
-            Ui.toast(this, "switched".equals(r) ? "카카오로 쓰던 계정으로 바꿨어요." : "카카오 계정으로 로그인했어요.");
-            finish();
-        });
-    }
 }

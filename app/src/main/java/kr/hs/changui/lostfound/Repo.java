@@ -195,16 +195,8 @@ final class Repo {
     }
 
     void signOut() {
-        prefs.edit().remove("kakao_uid").apply();
         // 로그아웃한 계정의 알림이 이 휴대폰에 오지 않게 알림 주소를 먼저 지웁니다.
         dropPushToken(auth::signOut);
-    }
-
-    // ---- 카카오 로그인 (server/ 의 로그인 서버를 거칩니다) ----
-
-    boolean kakaoLinked() {
-        String uid = uid();
-        return uid != null && uid.equals(prefs.getString("kakao_uid", null));
     }
 
     String lastLogin() {
@@ -213,47 +205,6 @@ final class Repo {
 
     void setLastLogin(String method) {
         prefs.edit().putString("last_login", method).apply();
-    }
-
-    /**
-     * 카카오 액세스 토큰을 로그인 서버에 보내 Firebase 커스텀 토큰을 받아 로그인합니다.
-     * 처음이면 지금 계정에 카카오가 연결되고("ok"), 다른 기기에서 쓰던 카카오 계정이면 그 계정으로 바뀝니다("switched").
-     */
-    void signInKakao(String kakaoAccessToken, Callback<String> cb) {
-        FirebaseUser u = auth.getCurrentUser();
-        com.google.android.gms.tasks.Task<String> idToken = u == null
-                ? com.google.android.gms.tasks.Tasks.forResult("")
-                : u.getIdToken(false).continueWith(t -> t.isSuccessful() && t.getResult() != null
-                        ? t.getResult().getToken() : "");
-        android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
-        idToken.addOnCompleteListener(t -> new Thread(() -> {
-            String error = null;
-            JSONObject reply = null;
-            try {
-                JSONObject body = new JSONObject();
-                body.put("accessToken", kakaoAccessToken);
-                body.put("idToken", t.isSuccessful() && t.getResult() != null ? t.getResult() : "");
-                reply = postJson(app.getString(R.string.auth_server_url) + "/auth/kakao", body);
-            } catch (Exception e) {
-                error = "카카오 로그인 서버에 연결하지 못했어요. 잠시 뒤 다시 해 주세요.";
-            }
-            JSONObject r = reply;
-            String err = error;
-            main.post(() -> {
-                if (err != null || r == null || r.optString("customToken").isEmpty()) {
-                    cb.done(null, err != null ? err : "카카오 계정을 확인하지 못했어요.");
-                    return;
-                }
-                auth.signInWithCustomToken(r.optString("customToken"))
-                        .addOnSuccessListener(x -> {
-                            prefs.edit().putString("kakao_uid", uid()).apply();
-                            setLastLogin("kakao");
-                            notifyListeners();
-                            cb.done(r.optBoolean("switched") ? "switched" : "ok", null);
-                        })
-                        .addOnFailureListener(e -> cb.done(null, "로그인하지 못했어요."));
-            });
-        }).start());
     }
 
     // ---- 서버 호출 (server/): 알림 보내기, 계정 삭제 ----
@@ -304,7 +255,7 @@ final class Repo {
                 cb.done(false, "삭제하지 못했어요. 잠시 뒤 다시 해 주세요.");
                 return;
             }
-            prefs.edit().remove("kakao_uid").remove("last_login").putBoolean("push_on", false).apply();
+            prefs.edit().remove("last_login").putBoolean("push_on", false).apply();
             try {
                 com.google.firebase.messaging.FirebaseMessaging.getInstance().deleteToken();
             } catch (Exception ignored) {

@@ -378,7 +378,7 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:layout_marginStart="10dp"
-                                    android:text="Google"
+                                    android:text="Google로 로그인"
                                     android:textColor="@color/text"
                                     android:textSize="15sp"
                                     android:fontFamily="sans-serif-medium" />
@@ -389,48 +389,6 @@
                                 style="@style/RecentTag" />
                         </FrameLayout>
 
-                        <Space
-                            android:layout_width="10dp"
-                            android:layout_height="1dp" />
-
-                        <FrameLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:clipChildren="false"
-                            android:clipToPadding="false">
-
-                            <LinearLayout
-                                android:id="@+id/btn_kakao"
-                                android:layout_width="match_parent"
-                                android:layout_height="50dp"
-                                android:background="@drawable/bg_sns_kakao"
-                                android:clickable="true"
-                                android:contentDescription="카카오로 로그인"
-                                android:focusable="true"
-                                android:gravity="center"
-                                android:orientation="horizontal">
-
-                                <ImageView
-                                    android:layout_width="22dp"
-                                    android:layout_height="22dp"
-                                    android:importantForAccessibility="no"
-                                    android:src="@drawable/ic_kakao" />
-
-                                <TextView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginStart="8dp"
-                                    android:text="카카오"
-                                    android:textColor="#191919"
-                                    android:textSize="15sp"
-                                    android:fontFamily="sans-serif-medium" />
-                            </LinearLayout>
-
-                            <TextView
-                                android:id="@+id/recent_kakao"
-                                style="@style/RecentTag" />
-                        </FrameLayout>
                     </LinearLayout>
 
                     <TextView

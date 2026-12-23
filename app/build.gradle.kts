@@ -6,8 +6,7 @@ plugins {
 // 없으면 디버그 키로 서명해서 assembleRelease 결과물도 바로 설치해 볼 수 있습니다.
 val releaseKeystore: String? = System.getenv("KEYSTORE_PATH")
 
-// 카카오 네이티브 앱 키와 카카오 로그인 서버 주소는 gradle.properties에서 받습니다. 비어 있으면 카카오 버튼은 준비 중으로 보입니다.
-val kakaoNativeAppKey: String = (findProperty("kakaoNativeAppKey") as String?)?.trim() ?: ""
+// 알림·계정 삭제 서버 주소는 gradle.properties에서 받습니다.
 val authServerUrl: String = (findProperty("authServerUrl") as String?)?.trim() ?: ""
 
 android {
@@ -25,10 +24,8 @@ android {
         applicationId = "kr.hs.changui.lostfound"
         minSdk = 23
         targetSdk = 36
-        versionCode = 16
-        versionName = "2.2.1"
-        manifestPlaceholders["kakaoScheme"] = if (kakaoNativeAppKey.isEmpty()) "kakaonotset" else "kakao$kakaoNativeAppKey"
-        resValue("string", "kakao_native_app_key", kakaoNativeAppKey)
+        versionCode = 17
+        versionName = "2.2.2"
         resValue("string", "auth_server_url", authServerUrl)
     }
 
@@ -74,6 +71,4 @@ dependencies {
     implementation("androidx.credentials:credentials:1.5.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
-    // 카카오 로그인
-    implementation("com.kakao.sdk:v2-user:2.25.1")
 }

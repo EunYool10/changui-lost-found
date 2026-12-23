@@ -318,7 +318,7 @@ public class ChatActivity extends Activity implements Repo.Listener {
             b.setMessage("이메일 인증을 마치면 사진을 보낼 수 있어요. 메일함에서 '이메일을 인증하세요' 메일의 링크를 눌러 주세요.")
                     .setPositiveButton("확인", null);
         } else {
-            b.setMessage("이상한 사진을 막기 위해 채팅 사진은 Google, 카카오 또는 인증을 마친 이메일 계정만 보낼 수 있어요. 글자 메시지는 그대로 보낼 수 있어요.")
+            b.setMessage("이상한 사진을 막기 위해 채팅 사진은 Google 또는 인증을 마친 이메일 계정만 보낼 수 있어요. 글자 메시지는 그대로 보낼 수 있어요.")
                     .setNegativeButton("닫기", null)
                     .setPositiveButton("로그인", (d, w) -> LoginActivity.open(this, LoginActivity.LOGIN));
         }

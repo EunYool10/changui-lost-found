@@ -57,11 +57,11 @@ public class MainActivity extends Activity implements Repo.Listener {
                     {"운영자가 대화를 확인해요", "괴롭힘이나 사기를 막기 위해 운영자가 모든 대화를 볼 수 있어요. 욕설이나 부적절한 말은 운영자가 가리거나 지울 수 있고, 원래 내용은 운영자만 보는 보관함에 남아요."}},
     };
     static final String[][] FAQ = {
-            {"로그인해야 하나요?", "아니요. 앱을 열면 익명 계정이 자동으로 만들어져서 바로 쓸 수 있어요. 원하면 아래 '계정'에서 이메일로 가입하거나 Google·카카오로 로그인할 수 있어요."},
+            {"로그인해야 하나요?", "아니요. 앱을 열면 익명 계정이 자동으로 만들어져서 바로 쓸 수 있어요. 원하면 아래 '계정'에서 이메일로 가입하거나 Google로 로그인할 수 있어요."},
             {"운영자가 채팅을 볼 수 있나요?", "네. 괴롭힘이나 사기를 막기 위해 운영자는 모든 대화를 읽을 수 있어요. 욕설이나 부적절한 말은 가리거나 지울 수 있고, 대화에 메시지를 보내지는 않아요. 운영자가 가리거나 지운 메시지, 신고된 사진과 글은 운영자만 보는 보관함에 남아요."},
             {"대화 목록을 한 번에 정리할 수 있나요?", "네. '채팅' 탭 오른쪽 위 '정리'를 누르고 나갈 대화를 고른 뒤 '나가기'를 누르면 돼요. '모두 선택'도 있어요."},
             {"닉네임은 어떻게 바꾸나요?", "아래 '내 정보'에서 바꿀 수 있어요. 실명이나 학번은 쓰지 마세요."},
-            {"앱을 지우면 어떻게 되나요?", "가입하지 않았다면 익명 계정과 대화 목록이 사라져요. 이메일·Google·카카오로 로그인해 두면 다시 로그인해서 이어서 쓸 수 있어요."},
+            {"앱을 지우면 어떻게 되나요?", "가입하지 않았다면 익명 계정과 대화 목록이 사라져요. 이메일이나 Google로 로그인해 두면 다시 로그인해서 이어서 쓸 수 있어요."},
             {"비밀번호를 잊었다면요?", "아래 '계정'을 눌러 로그인 화면의 '비밀번호 찾기'에서 재설정 메일을 받을 수 있어요. 로그인한 뒤에는 '비밀번호 변경'으로 바꿀 수 있어요."},
     };
     private static final int[] NAV_LABELS = {
@@ -545,7 +545,7 @@ public class MainActivity extends Activity implements Repo.Listener {
         guide.addView(faqBox);
         mePage.findViewById(R.id.row_nickname).setOnClickListener(v -> editNickname());
         mePage.findViewById(R.id.row_account).setOnClickListener(v -> {
-            if (repo.accountEmail() == null && repo.googleEmail() == null && !repo.kakaoLinked()) {
+            if (repo.accountEmail() == null && repo.googleEmail() == null) {
                 LoginActivity.open(this, LoginActivity.LOGIN);
             }
         });
@@ -617,13 +617,13 @@ public class MainActivity extends Activity implements Repo.Listener {
             note.setText(ok
                     ? "이메일 계정으로 로그인되어 있어요. 다른 휴대폰이나 웹에서 같은 이메일로 로그인하면 글과 대화를 이어서 볼 수 있어요. 다른 사람에게는 이메일이 아니라 닉네임만 보여요."
                     : "메일함에서 '이메일을 인증하세요' 메일의 링크를 눌러 인증을 마쳐 주세요. 인증해야 다른 기기에서 이 계정으로 로그인할 수 있어요. 메일이 없으면 스팸함도 확인해 주세요.");
-        } else if (google != null || repo.kakaoLinked()) {
-            value.setText(google != null ? google : "카카오 계정");
-            note.setText((google != null ? "Google" : "카카오") + " 계정으로 로그인되어 있어요. 다른 휴대폰이나 웹에서 같은 계정으로 로그인하면 글과 대화를 이어서 볼 수 있어요. 다른 사람에게는 이메일이 아니라 닉네임만 보여요.");
+        } else if (google != null) {
+            value.setText(google);
+            note.setText("Google 계정으로 로그인되어 있어요. 다른 휴대폰이나 웹에서 같은 계정으로 로그인하면 글과 대화를 이어서 볼 수 있어요. 다른 사람에게는 이메일이 아니라 닉네임만 보여요.");
         } else {
             value.setText("로그인·회원가입");
             value.setTextColor(getColor(R.color.accent));
-            note.setText("로그인 없이 익명 계정으로 쓰고 있어요. 이메일로 가입하거나 Google·카카오로 로그인해 두면 앱을 지우거나 다른 기기·웹에서도 지금 글과 대화를 이어서 볼 수 있어요. 가입은 선택이에요.");
+            note.setText("로그인 없이 익명 계정으로 쓰고 있어요. 이메일로 가입하거나 Google로 로그인해 두면 앱을 지우거나 다른 기기·웹에서도 지금 글과 대화를 이어서 볼 수 있어요. 가입은 선택이에요.");
         }
         LinearLayout mine = mePage.findViewById(R.id.my_items);
         mine.removeAllViews();
@@ -673,7 +673,7 @@ public class MainActivity extends Activity implements Repo.Listener {
     private void renderAccountActions(String email, String google) {
         LinearLayout box = mePage.findViewById(R.id.account_actions);
         box.removeAllViews();
-        if (email == null && google == null && !repo.kakaoLinked()) return;
+        if (email == null && google == null) return;
         if (email != null && !repo.emailVerified()) {
             addAction(box, "인증 메일 다시 보내기", false, () -> repo.resendVerification((r, e) ->
                     Ui.toast(this, e != null ? e : email + "로 인증 메일을 보냈어요.")));

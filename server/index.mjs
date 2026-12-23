@@ -1,5 +1,4 @@
-// 창의경영고 분실물 센터 — 로그인·알림·계정 삭제 서버
-// - 카카오 토큰(또는 웹의 인가 코드)을 확인하고 Firebase 로그인용 커스텀 토큰을 만들어 줍니다.
+// 창의경영고 분실물 센터 — 알림·신고 확인·계정 삭제 서버
 // - 새 메시지, 비슷한 물건, 문의 답변을 휴대폰 알림(FCM)으로 보냅니다.
 // - 계정 삭제 요청을 받아 그 계정의 글·사진·보낸 메시지·문의와 계정을 지웁니다.
 // - 서로 다른 3명이 대화를 신고하면 그 계정을 24시간 멈추고 관리자에게 알립니다.
@@ -7,9 +6,6 @@
 //
 // 환경 변수
 //   FIREBASE_SERVICE_ACCOUNT  Firebase 콘솔 › 프로젝트 설정 › 서비스 계정 › 새 비공개 키 (JSON 전체)
-//   KAKAO_APP_ID              카카오 디벨로퍼스 › 앱 › 앱 키 위의 앱 ID (숫자)
-//   KAKAO_REST_API_KEY        웹 로그인 인가 코드를 토큰으로 바꿀 때 사용
-//   KAKAO_CLIENT_SECRET       (선택) 카카오 로그인 › 보안 › Client Secret을 켰다면
 //   ALLOWED_ORIGINS           쉼표로 구분한 웹 주소 (기본: https://eunyool10.github.io)
 //   PORT                      Render가 정해 줍니다.
 import http from 'node:http';
@@ -20,7 +16,6 @@ import { getMessaging } from 'firebase-admin/messaging';
 
 const env = process.env;
 const ALLOWED = (env.ALLOWED_ORIGINS || 'https://eunyool10.github.io').split(',').map((s) => s.trim()).filter(Boolean);
-const REDIRECT_PREFIX = 'https://eunyool10.github.io/changui-lost-found/';
 // 보안 규칙의 isAdmin()과 같은 목록
 const ADMINS = ['eunyool100208@gmail.com'];
 const LEFT_NAME = '탈퇴한 사용자';
@@ -79,51 +74,6 @@ async function caller(body) {
 }
 const isAdmin = (t) => t.email_verified === true && ADMINS.includes(t.email);
 const idOk = (s) => typeof s === 'string' && /^[\w-]{1,300}$/.test(s);
-
-// ---------------- 카카오 로그인 ----------------
-
-async function kakaoTokenFromCode(code, redirectUri) {
-  if (typeof redirectUri !== 'string' || !redirectUri.startsWith(REDIRECT_PREFIX)) throw fail(400, 'redirect');
-  const form = new URLSearchParams({ grant_type: 'authorization_code', client_id: env.KAKAO_REST_API_KEY || '', redirect_uri: redirectUri, code });
-  if (env.KAKAO_CLIENT_SECRET) form.set('client_secret', env.KAKAO_CLIENT_SECRET);
-  const r = await fetch('https://kauth.kakao.com/oauth/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded;charset=utf-8' }, body: form });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok || !j.access_token) throw fail(401, 'kakao code');
-  return j.access_token;
-}
-
-/** 이 토큰이 우리 카카오 앱에서 발급됐는지 확인하고 카카오 회원번호를 돌려줍니다. */
-async function kakaoUserId(accessToken) {
-  const info = await fetch('https://kapi.kakao.com/v1/user/access_token_info', { headers: { authorization: 'Bearer ' + accessToken } });
-  const j = await info.json().catch(() => ({}));
-  if (!info.ok || !j.id) throw fail(401, 'kakao token');
-  if (String(j.app_id) !== String(env.KAKAO_APP_ID)) throw fail(401, 'other app');
-  return String(j.id);
-}
-
-async function handleKakao(body) {
-  if (!auth) throw fail(503, 'server not configured');
-  let token = typeof body.accessToken === 'string' ? body.accessToken : '';
-  if (!token && typeof body.code === 'string') token = await kakaoTokenFromCode(body.code, body.redirectUri);
-  if (!token || token.length > 2000) throw fail(400, 'no token');
-  const kakaoId = await kakaoUserId(token);
-
-  // 지금 쓰던 계정(익명 포함)이 있으면 처음 카카오 로그인 때 그 계정에 연결해 글과 대화를 유지합니다.
-  let currentUid = null;
-  if (typeof body.idToken === 'string' && body.idToken) {
-    try { currentUid = (await auth.verifyIdToken(body.idToken)).uid; } catch { currentUid = null; }
-  }
-  const ref = db.collection('kakaoLinks').doc(kakaoId);
-  const uid = await db.runTransaction(async (tx) => {
-    const snap = await tx.get(ref);
-    if (snap.exists) return snap.get('uid');
-    const target = currentUid || 'kakao_' + kakaoId;
-    tx.set(ref, { uid: target, createdAt: FieldValue.serverTimestamp() });
-    return target;
-  });
-  const customToken = await auth.createCustomToken(uid, { kakao: true });
-  return { customToken, linked: uid === currentUid, switched: !!currentUid && uid !== currentUid };
-}
 
 // ---------------- 알림 (FCM) ----------------
 
@@ -398,9 +348,6 @@ async function deleteAccount(t, body) {
   // 내가 한 신고는 남기되 누가 했는지는 지움
   const reps = await db.collection('abuseReports').where('reporterUid', '==', target).get();
   for (const d of reps.docs) ops.push((b) => b.update(d.ref, { reporterUid: '' }));
-  // 카카오 연결
-  const links = await db.collection('kakaoLinks').where('uid', '==', target).get();
-  for (const d of links.docs) ops.push((b) => b.delete(d.ref));
   // 기록
   for (const col of ['limits', 'consents', 'pushTokens', 'bans', 'sanctions']) ops.push((b) => b.delete(db.collection(col).doc(target)));
   await commitAll(ops);
@@ -412,7 +359,6 @@ async function deleteAccount(t, body) {
 // ---------------- 서버 ----------------
 
 const ROUTES = {
-  '/auth/kakao': { ipMax: 20, run: (body) => handleKakao(body) },
   '/notify/message': { ipMax: 120, uidMax: 60, auth: true, run: notifyMessage },
   '/notify/item': { ipMax: 30, uidMax: 10, auth: true, run: notifyItem },
   '/notify/inquiry': { ipMax: 30, uidMax: 30, auth: true, run: notifyInquiry },
@@ -438,13 +384,12 @@ http.createServer(async (req, res) => {
   if (limited(url.pathname + '|' + ip, route.ipMax)) return send(res, 429, { error: 'too_many' }, origin);
   try {
     const body = await readJson(req);
-    if (!route.auth) return send(res, 200, await route.run(body), origin);
     const t = await caller(body);
     if (limited(url.pathname + '|' + t.uid, route.uidMax)) return send(res, 429, { error: 'too_many' }, origin);
     return send(res, 200, await route.run(t, body), origin);
   } catch (e) {
     console.error(url.pathname, 'failed:', e.message);
     const status = e.status || 500;
-    return send(res, status, { error: url.pathname === '/auth/kakao' && status === 401 ? 'kakao_invalid' : status === 401 ? 'unauthorized' : 'failed' }, origin);
+    return send(res, status, { error: status === 401 ? 'unauthorized' : 'failed' }, origin);
   }
 }).listen(Number(env.PORT) || 8080, () => console.log('lost-found server ready'));
